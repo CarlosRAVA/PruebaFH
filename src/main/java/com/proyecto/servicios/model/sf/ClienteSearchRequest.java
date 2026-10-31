@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 @Data
 public class ClienteSearchRequest {
 
-    private Long id;
     private String nombre;
     private String apellidoPaterno;
     private String apellidoMaterno;
@@ -23,8 +22,7 @@ public class ClienteSearchRequest {
     }
 
     @Builder
-    public ClienteSearchRequest(Long id, String nombre, String apellidoPaterno, String apellidoMaterno, String curp, String rfc, String correoElectronico, Boolean activo, LocalDateTime fechaInicio, LocalDateTime fechaFin) {
-        this.id = id;
+    public ClienteSearchRequest(String nombre, String apellidoPaterno, String apellidoMaterno, String curp, String rfc, String correoElectronico, Boolean activo, LocalDateTime fechaInicio, LocalDateTime fechaFin) {
         this.nombre = nombre;
         this.apellidoPaterno = apellidoPaterno;
         this.apellidoMaterno = apellidoMaterno;

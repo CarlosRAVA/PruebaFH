@@ -89,21 +89,21 @@ public class UsuarioServiceTest {
     }
 
     @Test
-    void testConsultarPorIdUsuarioNoEncontradoLanzaExcepcion() {
-        UsuarioIdRequest request = new UsuarioIdRequest(99L);
-        when(usuarioRepository.findById(99L)).thenReturn(Optional.empty());
+    void testBajaLogicaUsuarioNoEncontradoLanzaExcepcion() {
+        UsuarioEmailRequest request = new UsuarioEmailRequest("noexiste@example.com");
+        when(usuarioRepository.findByCorreo("noexiste@example.com")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> usuarioService.consultarPorId(request));
+        assertThrows(ResourceNotFoundException.class, () -> usuarioService.bajaLogica(request, "admin@example.com"));
     }
 
     @Test
     void testActualizarUsuarioMismoUsuarioExitoso() {
         UsuarioUpdateRequest request = UsuarioUpdateRequest.builder()
-                .id(1L)
-                .correo("nuevo_correo@example.com")
+                .correo("carlos@example.com")
+                .nuevoCorreo("nuevo_correo@example.com")
                 .build();
 
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuarioMock));
+        when(usuarioRepository.findByCorreo("carlos@example.com")).thenReturn(Optional.of(usuarioMock));
         when(usuarioRepository.findByCorreo("nuevo_correo@example.com")).thenReturn(Optional.empty());
         when(usuarioRepository.save(any(Usuario.class))).thenReturn(usuarioMock);
 
@@ -116,11 +116,11 @@ public class UsuarioServiceTest {
     @Test
     void testActualizarUsuarioOtroUsuarioSinAdminLanzaUnauthorizedAccessException() {
         UsuarioUpdateRequest request = UsuarioUpdateRequest.builder()
-                .id(1L)
-                .correo("hacker@example.com")
+                .correo("carlos@example.com")
+                .nuevoCorreo("hacker@example.com")
                 .build();
 
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuarioMock));
+        when(usuarioRepository.findByCorreo("carlos@example.com")).thenReturn(Optional.of(usuarioMock));
         when(usuarioRepository.findByCorreo("otro@example.com")).thenReturn(Optional.of(
                 Usuario.builder().id(2L).correo("otro@example.com").rol("ROLE_USER").build()
         ));
@@ -145,8 +145,8 @@ public class UsuarioServiceTest {
 
     @Test
     void testBajaLogicaExitoso() {
-        UsuarioIdRequest request = new UsuarioIdRequest(1L);
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuarioMock));
+        UsuarioEmailRequest request = new UsuarioEmailRequest("carlos@example.com");
+        when(usuarioRepository.findByCorreo("carlos@example.com")).thenReturn(Optional.of(usuarioMock));
         when(usuarioRepository.save(any(Usuario.class))).thenReturn(usuarioMock);
 
         usuarioService.bajaLogica(request, "carlos@example.com");

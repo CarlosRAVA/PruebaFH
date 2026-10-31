@@ -1,6 +1,6 @@
 package com.proyecto.servicios.service.sf;
 
-import com.proyecto.servicios.model.sf.ClienteIdRequest;
+import com.proyecto.servicios.model.sf.ClienteEmailRequest;
 import com.proyecto.servicios.model.sf.ClienteRequest;
 import com.proyecto.servicios.model.sf.ClienteResponse;
 import com.proyecto.servicios.model.sf.ClienteSearchRequest;
@@ -11,13 +11,12 @@ import java.util.List;
 public interface ClienteService {
     ClienteResponse registrarCliente(ClienteRequest request);
     List<ClienteResponse> buscarClientes(ClienteSearchRequest request);
-    ClienteResponse consultarPorId(ClienteIdRequest request);
-    ClienteResponse consultarPorId(Long id);
     ClienteResponse actualizarCliente(ClienteUpdateRequest request);
-    ClienteResponse actualizarParcial(Long id, ClienteUpdateRequest request);
-    void bajaLogica(ClienteIdRequest request);
+    void bajaLogica(ClienteEmailRequest request);
     void bajaLogica(Long id);
 
+    ClienteResponse consultarPorId(Long id);
+    ClienteResponse actualizarParcial(Long id, ClienteUpdateRequest request);
     List<ClienteResponse> consultarTodos();
     List<ClienteResponse> buscarPorNombre(String nombre);
     List<ClienteResponse> buscarPorApellidoPaterno(String apellidoPaterno);

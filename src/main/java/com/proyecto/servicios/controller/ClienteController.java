@@ -1,7 +1,7 @@
 package com.proyecto.servicios.controller;
 
 import com.proyecto.servicios.model.common.ApiResponse;
-import com.proyecto.servicios.model.sf.ClienteIdRequest;
+import com.proyecto.servicios.model.sf.ClienteEmailRequest;
 import com.proyecto.servicios.model.sf.ClienteRequest;
 import com.proyecto.servicios.model.sf.ClienteResponse;
 import com.proyecto.servicios.model.sf.ClienteSearchRequest;
@@ -33,29 +33,22 @@ public class ClienteController {
     }
 
     @PostMapping("/buscar")
-    @Operation(summary = "Búsqueda dinámica de clientes combinando filtros en un único endpoint")
+    @Operation(summary = "Único endpoint de búsqueda dinámica de clientes por criterios (nombre, correo electrónico, etc.)")
     public ResponseEntity<ApiResponse<List<ClienteResponse>>> buscarClientes(@Valid @RequestBody(required = false) ClienteSearchRequest request) {
         List<ClienteResponse> clientes = clienteService.buscarClientes(request);
         return ResponseEntity.ok(ApiResponse.success(clientes, "Consulta realizada con éxito. Total encontrados: " + clientes.size()));
     }
 
-    @PostMapping("/detalle")
-    @Operation(summary = "Consultar información detallada de un cliente por ID")
-    public ResponseEntity<ApiResponse<ClienteResponse>> consultarPorId(@Valid @RequestBody ClienteIdRequest request) {
-        ClienteResponse cliente = clienteService.consultarPorId(request);
-        return ResponseEntity.ok(ApiResponse.success(cliente, "Cliente obtenido exitosamente."));
-    }
-
     @PutMapping
-    @Operation(summary = "Actualizar información de cliente")
+    @Operation(summary = "Actualizar información de cliente por correo electrónico")
     public ResponseEntity<ApiResponse<ClienteResponse>> actualizarCliente(@Valid @RequestBody ClienteUpdateRequest request) {
         ClienteResponse actualizado = clienteService.actualizarCliente(request);
         return ResponseEntity.ok(ApiResponse.success(actualizado, "Cliente actualizado exitosamente."));
     }
 
     @DeleteMapping
-    @Operation(summary = "Baja lógica de cliente mediante Request Body")
-    public ResponseEntity<ApiResponse<Void>> bajaLogica(@Valid @RequestBody ClienteIdRequest request) {
+    @Operation(summary = "Baja lógica de cliente mediante correo electrónico")
+    public ResponseEntity<ApiResponse<Void>> bajaLogica(@Valid @RequestBody ClienteEmailRequest request) {
         clienteService.bajaLogica(request);
         return ResponseEntity.ok(ApiResponse.success(null, "Cliente y cuentas asociadas dadas de baja exitosamente."));
     }

@@ -11,9 +11,16 @@ import java.time.LocalDate;
 @Data
 public class ClienteUpdateRequest {
 
-    @NotNull(message = "El ID del cliente es obligatorio para la actualización")
-    @Positive(message = "El ID del cliente debe ser un número positivo")
     private Long id;
+
+    @NotBlank(message = "El correo electrónico del cliente a actualizar es obligatorio")
+    @Email(message = "El formato del correo electrónico es inválido")
+    @Size(max = 100, message = "El correo no puede exceder 100 caracteres")
+    private String correoElectronico;
+
+    @Email(message = "El formato del nuevo correo electrónico es inválido")
+    @Size(max = 100, message = "El nuevo correo no puede exceder 100 caracteres")
+    private String nuevoCorreoElectronico;
 
     @Size(min = 2, max = 50, message = "El nombre debe tener entre 2 y 50 caracteres")
     @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚñÑ\\s]*$", message = "El nombre solo puede contener letras y espacios")
@@ -41,10 +48,6 @@ public class ClienteUpdateRequest {
 
     private String estadoCivil;
 
-    @Email(message = "El correo electrónico no tiene un formato válido")
-    @Size(max = 100, message = "El correo no puede exceder 100 caracteres")
-    private String correoElectronico;
-
     @Min(value = 1000000000L, message = "El teléfono móvil debe tener 10 dígitos")
     @Max(value = 9999999999L, message = "El teléfono móvil debe tener 10 dígitos")
     private Long telefonoMovil;
@@ -67,8 +70,10 @@ public class ClienteUpdateRequest {
     }
 
     @Builder
-    public ClienteUpdateRequest(Long id, String nombre, String segundoNombre, String apellidoPaterno, String apellidoMaterno, LocalDate fechaNacimiento, String sexo, Long paisNacionalidadId, String estadoCivil, String correoElectronico, Long telefonoMovil, Long telefonoAlternativo, String ocupacion, String empresa, BigDecimal ingresoMensual, DomicilioRequest domicilio) {
+    public ClienteUpdateRequest(Long id, String correoElectronico, String nuevoCorreoElectronico, String nombre, String segundoNombre, String apellidoPaterno, String apellidoMaterno, LocalDate fechaNacimiento, String sexo, Long paisNacionalidadId, String estadoCivil, Long telefonoMovil, Long telefonoAlternativo, String ocupacion, String empresa, BigDecimal ingresoMensual, DomicilioRequest domicilio) {
         this.id = id;
+        this.correoElectronico = correoElectronico;
+        this.nuevoCorreoElectronico = nuevoCorreoElectronico;
         this.nombre = nombre;
         this.segundoNombre = segundoNombre;
         this.apellidoPaterno = apellidoPaterno;
@@ -77,7 +82,6 @@ public class ClienteUpdateRequest {
         this.sexo = sexo;
         this.paisNacionalidadId = paisNacionalidadId;
         this.estadoCivil = estadoCivil;
-        this.correoElectronico = correoElectronico;
         this.telefonoMovil = telefonoMovil;
         this.telefonoAlternativo = telefonoAlternativo;
         this.ocupacion = ocupacion;

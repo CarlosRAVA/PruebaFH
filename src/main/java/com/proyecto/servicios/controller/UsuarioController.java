@@ -2,7 +2,7 @@ package com.proyecto.servicios.controller;
 
 import com.proyecto.servicios.model.common.ApiResponse;
 import com.proyecto.servicios.model.sf.UsuarioCreateRequest;
-import com.proyecto.servicios.model.sf.UsuarioIdRequest;
+import com.proyecto.servicios.model.sf.UsuarioEmailRequest;
 import com.proyecto.servicios.model.sf.UsuarioResponse;
 import com.proyecto.servicios.model.sf.UsuarioSearchRequest;
 import com.proyecto.servicios.model.sf.UsuarioStatusRequest;
@@ -35,17 +35,10 @@ public class UsuarioController {
     }
 
     @PostMapping("/buscar")
-    @Operation(summary = "Búsqueda dinámica de usuarios combinando filtros en un único endpoint")
+    @Operation(summary = "Único endpoint de consulta y búsqueda dinámica de usuarios combinando filtros (nombre, correo electrónico, etc.)")
     public ResponseEntity<ApiResponse<List<UsuarioResponse>>> buscarUsuarios(@Valid @RequestBody(required = false) UsuarioSearchRequest request) {
         List<UsuarioResponse> resultados = usuarioService.buscarUsuarios(request);
         return ResponseEntity.ok(ApiResponse.success(resultados, "Consulta realizada con éxito. Total encontrados: " + resultados.size()));
-    }
-
-    @PostMapping("/detalle")
-    @Operation(summary = "Consultar detalle de un usuario por ID mediante Request Body")
-    public ResponseEntity<ApiResponse<UsuarioResponse>> consultarPorId(@Valid @RequestBody UsuarioIdRequest request) {
-        UsuarioResponse usuario = usuarioService.consultarPorId(request);
-        return ResponseEntity.ok(ApiResponse.success(usuario, "Usuario obtenido exitosamente."));
     }
 
     @GetMapping("/perfil")
@@ -57,7 +50,7 @@ public class UsuarioController {
     }
 
     @PutMapping
-    @Operation(summary = "Actualizar datos de usuario (impide modificación directa de campos controlados por el servidor)")
+    @Operation(summary = "Actualizar datos de usuario mediante correo electrónico")
     public ResponseEntity<ApiResponse<UsuarioResponse>> actualizarUsuario(
             @Valid @RequestBody UsuarioUpdateRequest request,
             Authentication authentication) {
@@ -67,7 +60,7 @@ public class UsuarioController {
     }
 
     @PatchMapping("/estatus")
-    @Operation(summary = "Cambiar estatus de usuario (activo/inactivo)")
+    @Operation(summary = "Cambiar estatus de usuario (activo/inactivo) mediante correo electrónico")
     public ResponseEntity<ApiResponse<UsuarioResponse>> cambiarEstatus(
             @Valid @RequestBody UsuarioStatusRequest request,
             Authentication authentication) {
@@ -77,9 +70,9 @@ public class UsuarioController {
     }
 
     @DeleteMapping
-    @Operation(summary = "Baja lógica de usuario mediante Request Body")
+    @Operation(summary = "Baja lógica de usuario mediante correo electrónico")
     public ResponseEntity<ApiResponse<Void>> bajaLogica(
-            @Valid @RequestBody UsuarioIdRequest request,
+            @Valid @RequestBody UsuarioEmailRequest request,
             Authentication authentication) {
         String correo = authentication != null ? authentication.getName() : null;
         usuarioService.bajaLogica(request, correo);

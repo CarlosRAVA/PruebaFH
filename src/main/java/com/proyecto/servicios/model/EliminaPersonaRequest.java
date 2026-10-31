@@ -1,12 +1,17 @@
 package com.proyecto.servicios.model;
 
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Getter
 @Setter
-@NoArgsConstructor
 public class EliminaPersonaRequest {
     private String nombre;
+
+    public EliminaPersonaRequest() {
+    }
+
+    public EliminaPersonaRequest(String nombre) {
+        this.nombre = nombre;
+    }
 }

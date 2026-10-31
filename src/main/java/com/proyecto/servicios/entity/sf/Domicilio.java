@@ -1,15 +1,14 @@
 package com.proyecto.servicios.entity.sf;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.Builder;
 
 @Entity
 @Table(name = "domicilios")
 @Getter
 @Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
 public class Domicilio {
 
     @Id
@@ -42,4 +41,20 @@ public class Domicilio {
     @ManyToOne
     @JoinColumn(name = "codigo_postal_id", nullable = false)
     private CatCodigoPostal codigoPostal;
+
+    public Domicilio() {
+    }
+
+    @Builder
+    public Domicilio(Long id, Cliente cliente, String calle, String numeroExterior, String numeroInterior, String colonia, String municipio, CatEstado estado, CatCodigoPostal codigoPostal) {
+        this.id = id;
+        this.cliente = cliente;
+        this.calle = calle;
+        this.numeroExterior = numeroExterior;
+        this.numeroInterior = numeroInterior;
+        this.colonia = colonia;
+        this.municipio = municipio;
+        this.estado = estado;
+        this.codigoPostal = codigoPostal;
+    }
 }

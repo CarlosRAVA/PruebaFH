@@ -18,12 +18,14 @@ public class ClienteSpecification {
 
             List<Predicate> predicates = new ArrayList<>();
 
-            if (filtros.getId() != null) {
-                predicates.add(cb.equal(root.get("id"), filtros.getId()));
-            }
-
             if (filtros.getNombre() != null && !filtros.getNombre().trim().isEmpty()) {
-                predicates.add(cb.like(cb.lower(root.get("nombre")), "%" + filtros.getNombre().trim().toLowerCase() + "%"));
+                String nom = "%" + filtros.getNombre().trim().toLowerCase() + "%";
+                predicates.add(cb.or(
+                    cb.like(cb.lower(root.get("nombre")), nom),
+                    cb.like(cb.lower(root.get("segundoNombre")), nom),
+                    cb.like(cb.lower(root.get("apellidoPaterno")), nom),
+                    cb.like(cb.lower(root.get("apellidoMaterno")), nom)
+                ));
             }
 
             if (filtros.getApellidoPaterno() != null && !filtros.getApellidoPaterno().trim().isEmpty()) {

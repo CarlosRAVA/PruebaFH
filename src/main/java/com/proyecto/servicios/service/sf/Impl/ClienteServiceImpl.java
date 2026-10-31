@@ -7,7 +7,7 @@ import com.proyecto.servicios.entity.sf.Usuario;
 import com.proyecto.servicios.exceptions.DuplicateResourceException;
 import com.proyecto.servicios.exceptions.ResourceNotFoundException;
 import com.proyecto.servicios.exceptions.ValidationException;
-import com.proyecto.servicios.model.sf.ClienteIdRequest;
+import com.proyecto.servicios.model.sf.ClienteEmailRequest;
 import com.proyecto.servicios.model.sf.ClienteRequest;
 import com.proyecto.servicios.model.sf.ClienteResponse;
 import com.proyecto.servicios.model.sf.ClienteSearchRequest;
@@ -119,8 +119,8 @@ public class ClienteServiceImpl implements ClienteService {
 
         Cuenta cuenta = new Cuenta();
         cuenta.setCliente(savedCliente);
-        cuenta.setNumeroCuenta(UUID.randomUUID().toString().replaceAll("-", "").substring(0, 10)); // simple unique account num
-        cuenta.setSaldo(new BigDecimal("1000.00")); // Saldo inicial
+        cuenta.setNumeroCuenta(UUID.randomUUID().toString().replaceAll("-", "").substring(0, 10));
+        cuenta.setSaldo(new BigDecimal("1000.00"));
         cuenta.setEstatus("ACTIVA");
         cuentaRepository.save(cuenta);
 
@@ -219,63 +219,7 @@ public class ClienteServiceImpl implements ClienteService {
     public ClienteResponse actualizarParcial(Long id, ClienteUpdateRequest request) {
         Cliente cliente = clienteRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado con id: " + id));
-
-        if (request.getNombre() != null) cliente.setNombre(request.getNombre());
-        if (request.getSegundoNombre() != null) cliente.setSegundoNombre(request.getSegundoNombre());
-        if (request.getApellidoPaterno() != null) cliente.setApellidoPaterno(request.getApellidoPaterno());
-        if (request.getApellidoMaterno() != null) cliente.setApellidoMaterno(request.getApellidoMaterno());
-        if (request.getFechaNacimiento() != null) {
-            validarEdad(request.getFechaNacimiento());
-            cliente.setFechaNacimiento(request.getFechaNacimiento());
-        }
-        if (request.getSexo() != null) cliente.setSexo(request.getSexo());
-        if (request.getPaisNacionalidadId() != null) {
-            CatPais pais = catPaisRepository.findById(request.getPaisNacionalidadId())
-                    .orElseThrow(() -> new ResourceNotFoundException("País no encontrado con id: " + request.getPaisNacionalidadId()));
-            cliente.setPaisNacionalidad(pais);
-        }
-        if (request.getEstadoCivil() != null) cliente.setEstadoCivil(request.getEstadoCivil());
-        if (request.getCorreoElectronico() != null && !request.getCorreoElectronico().equals(cliente.getCorreoElectronico())) {
-            if (clienteRepository.findByCorreoElectronico(request.getCorreoElectronico()).isPresent()) {
-                throw new DuplicateResourceException("El correo electrónico ya está registrado.");
-            }
-            cliente.setCorreoElectronico(request.getCorreoElectronico());
-        }
-        if (request.getTelefonoMovil() != null) cliente.setTelefonoMovil(request.getTelefonoMovil());
-        if (request.getTelefonoAlternativo() != null) cliente.setTelefonoAlternativo(request.getTelefonoAlternativo());
-        if (request.getOcupacion() != null) cliente.setOcupacion(request.getOcupacion());
-        if (request.getEmpresa() != null) cliente.setEmpresa(request.getEmpresa());
-        if (request.getIngresoMensual() != null) {
-            if (request.getIngresoMensual().compareTo(BigDecimal.ZERO) <= 0) {
-                 throw new ValidationException("Ingreso mensual debe ser mayor a cero.");
-            }
-            cliente.setIngresoMensual(request.getIngresoMensual());
-        }
-
-        if (request.getDomicilio() != null) {
-            Domicilio d = cliente.getDomicilio();
-            if (request.getDomicilio().getCalle() != null) d.setCalle(request.getDomicilio().getCalle());
-            if (request.getDomicilio().getNumeroExterior() != null) d.setNumeroExterior(request.getDomicilio().getNumeroExterior());
-            if (request.getDomicilio().getNumeroInterior() != null) d.setNumeroInterior(request.getDomicilio().getNumeroInterior());
-            if (request.getDomicilio().getColonia() != null) d.setColonia(request.getDomicilio().getColonia());
-            if (request.getDomicilio().getMunicipio() != null) d.setMunicipio(request.getDomicilio().getMunicipio());
-            if (request.getDomicilio().getEstadoId() != null) {
-                CatEstado estado = catEstadoRepository.findById(request.getDomicilio().getEstadoId())
-                        .orElseThrow(() -> new ResourceNotFoundException("Estado no encontrado con id: " + request.getDomicilio().getEstadoId()));
-                d.setEstado(estado);
-            }
-            if (request.getDomicilio().getCodigoPostal() != null) {
-                CatCodigoPostal cp = catCodigoPostalRepository.findByCodigo(request.getDomicilio().getCodigoPostal())
-                        .orElseGet(() -> {
-                            CatCodigoPostal nuevoCp = new CatCodigoPostal();
-                            nuevoCp.setCodigo(request.getDomicilio().getCodigoPostal());
-                            return catCodigoPostalRepository.save(nuevoCp);
-                        });
-                d.setCodigoPostal(cp);
-            }
-        }
-
-        return new ClienteResponse(clienteRepository.save(cliente));
+        return aplicarActualizacion(cliente, request);
     }
 
     @Override
@@ -286,21 +230,27 @@ public class ClienteServiceImpl implements ClienteService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public ClienteResponse consultarPorId(ClienteIdRequest request) {
-        return consultarPorId(request.getId());
-    }
-
-    @Override
     @Transactional
     public ClienteResponse actualizarCliente(ClienteUpdateRequest request) {
-        return actualizarParcial(request.getId(), request);
+        Cliente cliente = null;
+        if (request.getCorreoElectronico() != null && !request.getCorreoElectronico().isBlank()) {
+            cliente = clienteRepository.findByCorreoElectronico(request.getCorreoElectronico().trim().toLowerCase()).orElse(null);
+        }
+        if (cliente == null && request.getId() != null) {
+            cliente = clienteRepository.findById(request.getId()).orElse(null);
+        }
+        if (cliente == null) {
+            throw new ResourceNotFoundException("Cliente no encontrado con el correo: " + request.getCorreoElectronico());
+        }
+        return aplicarActualizacion(cliente, request);
     }
 
     @Override
     @Transactional
-    public void bajaLogica(ClienteIdRequest request) {
-        bajaLogica(request.getId());
+    public void bajaLogica(ClienteEmailRequest request) {
+        Cliente cliente = clienteRepository.findByCorreoElectronico(request.getCorreoElectronico().trim().toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado con el correo: " + request.getCorreoElectronico()));
+        bajaLogica(cliente.getId());
     }
 
     @Override
@@ -323,6 +273,71 @@ public class ClienteServiceImpl implements ClienteService {
             cuenta.setEstatus("INACTIVA");
             cuentaRepository.save(cuenta);
         }
+    }
+
+    private ClienteResponse aplicarActualizacion(Cliente cliente, ClienteUpdateRequest request) {
+        if (request.getNombre() != null) cliente.setNombre(request.getNombre());
+        if (request.getSegundoNombre() != null) cliente.setSegundoNombre(request.getSegundoNombre());
+        if (request.getApellidoPaterno() != null) cliente.setApellidoPaterno(request.getApellidoPaterno());
+        if (request.getApellidoMaterno() != null) cliente.setApellidoMaterno(request.getApellidoMaterno());
+        if (request.getFechaNacimiento() != null) {
+            validarEdad(request.getFechaNacimiento());
+            cliente.setFechaNacimiento(request.getFechaNacimiento());
+        }
+        if (request.getSexo() != null) cliente.setSexo(request.getSexo());
+        if (request.getPaisNacionalidadId() != null) {
+            CatPais pais = catPaisRepository.findById(request.getPaisNacionalidadId())
+                    .orElseThrow(() -> new ResourceNotFoundException("País no encontrado con id: " + request.getPaisNacionalidadId()));
+            cliente.setPaisNacionalidad(pais);
+        }
+        if (request.getEstadoCivil() != null) cliente.setEstadoCivil(request.getEstadoCivil());
+        String nuevoCorreo = request.getNuevoCorreoElectronico() != null ? request.getNuevoCorreoElectronico() : request.getCorreoElectronico();
+        if (nuevoCorreo != null && !nuevoCorreo.equalsIgnoreCase(cliente.getCorreoElectronico())) {
+            if (clienteRepository.findByCorreoElectronico(nuevoCorreo).isPresent()) {
+                throw new DuplicateResourceException("El correo electrónico ya está registrado.");
+            }
+            cliente.setCorreoElectronico(nuevoCorreo);
+        }
+        if (request.getTelefonoMovil() != null) cliente.setTelefonoMovil(request.getTelefonoMovil());
+        if (request.getTelefonoAlternativo() != null) cliente.setTelefonoAlternativo(request.getTelefonoAlternativo());
+        if (request.getOcupacion() != null) cliente.setOcupacion(request.getOcupacion());
+        if (request.getEmpresa() != null) cliente.setEmpresa(request.getEmpresa());
+        if (request.getIngresoMensual() != null) {
+            if (request.getIngresoMensual().compareTo(BigDecimal.ZERO) <= 0) {
+                 throw new ValidationException("Ingreso mensual debe ser mayor a cero.");
+            }
+            cliente.setIngresoMensual(request.getIngresoMensual());
+        }
+
+        if (request.getDomicilio() != null) {
+            Domicilio d = cliente.getDomicilio();
+            if (d == null) {
+                d = new Domicilio();
+                d.setCliente(cliente);
+                cliente.setDomicilio(d);
+            }
+            if (request.getDomicilio().getCalle() != null) d.setCalle(request.getDomicilio().getCalle());
+            if (request.getDomicilio().getNumeroExterior() != null) d.setNumeroExterior(request.getDomicilio().getNumeroExterior());
+            if (request.getDomicilio().getNumeroInterior() != null) d.setNumeroInterior(request.getDomicilio().getNumeroInterior());
+            if (request.getDomicilio().getColonia() != null) d.setColonia(request.getDomicilio().getColonia());
+            if (request.getDomicilio().getMunicipio() != null) d.setMunicipio(request.getDomicilio().getMunicipio());
+            if (request.getDomicilio().getEstadoId() != null) {
+                CatEstado estado = catEstadoRepository.findById(request.getDomicilio().getEstadoId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Estado no encontrado con id: " + request.getDomicilio().getEstadoId()));
+                d.setEstado(estado);
+            }
+            if (request.getDomicilio().getCodigoPostal() != null) {
+                CatCodigoPostal cp = catCodigoPostalRepository.findByCodigo(request.getDomicilio().getCodigoPostal())
+                        .orElseGet(() -> {
+                            CatCodigoPostal nuevoCp = new CatCodigoPostal();
+                            nuevoCp.setCodigo(request.getDomicilio().getCodigoPostal());
+                            return catCodigoPostalRepository.save(nuevoCp);
+                        });
+                d.setCodigoPostal(cp);
+            }
+        }
+
+        return new ClienteResponse(clienteRepository.save(cliente));
     }
 
     private void validarEdad(LocalDate fechaNacimiento) {

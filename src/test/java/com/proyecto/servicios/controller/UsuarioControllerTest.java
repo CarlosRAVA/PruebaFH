@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -75,7 +76,7 @@ public class UsuarioControllerTest {
     void testCrearUsuarioDatosInvalidosRetorna400ConErrores() throws Exception {
         UsuarioCreateRequest requestInvalido = UsuarioCreateRequest.builder()
                 .correo("no-es-correo")
-                .password("corta") // Falla longitud y patrón
+                .password("corta")
                 .build();
 
         mockMvc.perform(post("/usuarios")
@@ -88,9 +89,10 @@ public class UsuarioControllerTest {
     }
 
     @Test
-    void testBuscarUsuariosRetorna200() throws Exception {
+    void testBuscarUsuariosPorCriteriosRetorna200() throws Exception {
         UsuarioSearchRequest request = UsuarioSearchRequest.builder()
-                .correo("carlos")
+                .nombre("Carlos")
+                .correo("carlos@empresa.com")
                 .build();
 
         UsuarioResponse responseDto = UsuarioResponse.builder()
@@ -111,52 +113,43 @@ public class UsuarioControllerTest {
     }
 
     @Test
-    void testConsultarPorIdMedianteRequestBodyRetorna200() throws Exception {
-        UsuarioIdRequest request = new UsuarioIdRequest(1L);
-
-        UsuarioResponse responseDto = UsuarioResponse.builder()
-                .id(1L)
-                .correo("carlos@empresa.com")
-                .activo(true)
-                .build();
-
-        when(usuarioService.consultarPorId(any(UsuarioIdRequest.class))).thenReturn(responseDto);
-
-        mockMvc.perform(post("/usuarios/detalle")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.id").value(1));
-    }
-
-    @Test
-    void testConsultarPorIdInvalidoRetorna400() throws Exception {
-        // ID nulo o negativo
-        UsuarioIdRequest requestInvalido = new UsuarioIdRequest(-5L);
-
-        mockMvc.perform(post("/usuarios/detalle")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(requestInvalido)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.errors.id").exists());
-    }
-
-    @Test
     void testBajaLogicaMedianteRequestBodyRetorna200() throws Exception {
-        UsuarioIdRequest request = new UsuarioIdRequest(1L);
+        UsuarioEmailRequest request = new UsuarioEmailRequest("carlos@empresa.com");
 
         mockMvc.perform(delete("/usuarios")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Usuario dado de baja exitosamente."));
     }
 
-    // ------------------------------------------------------------------
-    // Códigos HTTP adicionales exigidos por la rúbrica
-    // ------------------------------------------------------------------
+    @Test
+    void testBajaLogicaCorreoInvalidoRetorna400() throws Exception {
+        UsuarioEmailRequest requestInvalido = new UsuarioEmailRequest("no-es-correo");
+
+        mockMvc.perform(delete("/usuarios")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(requestInvalido)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.errors.correo").exists());
+    }
+
+    @Test
+    void testBajaLogicaUsuarioNoEncontradoRetorna404() throws Exception {
+        UsuarioEmailRequest request = new UsuarioEmailRequest("inexistente@empresa.com");
+
+        doThrow(new ResourceNotFoundException("Usuario no encontrado con correo: inexistente@empresa.com"))
+                .when(usuarioService).bajaLogica(any(UsuarioEmailRequest.class), any());
+
+        mockMvc.perform(delete("/usuarios")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Usuario no encontrado con correo: inexistente@empresa.com"));
+    }
 
     @Test
     void testCrearUsuarioDuplicadoRetorna409() throws Exception {
@@ -176,24 +169,10 @@ public class UsuarioControllerTest {
     }
 
     @Test
-    void testConsultarPorIdNoEncontradoRetorna404() throws Exception {
-        UsuarioIdRequest request = new UsuarioIdRequest(999L);
-
-        when(usuarioService.consultarPorId(any(UsuarioIdRequest.class)))
-                .thenThrow(new ResourceNotFoundException("Usuario no encontrado con ID: 999"));
-
-        mockMvc.perform(post("/usuarios/detalle")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.success").value(false));
-    }
-
-    @Test
     void testActualizarSinPermisoRetorna403() throws Exception {
         UsuarioUpdateRequest request = UsuarioUpdateRequest.builder()
-                .id(1L)
                 .correo("otro@empresa.com")
+                .nuevoCorreo("nuevo@empresa.com")
                 .build();
 
         when(usuarioService.actualizarUsuario(any(UsuarioUpdateRequest.class), any()))
@@ -209,7 +188,7 @@ public class UsuarioControllerTest {
     @Test
     void testReglaDeNegocioEstatusRetorna422() throws Exception {
         UsuarioStatusRequest request = UsuarioStatusRequest.builder()
-                .id(1L)
+                .correo("usuario@empresa.com")
                 .activo(false)
                 .build();
 

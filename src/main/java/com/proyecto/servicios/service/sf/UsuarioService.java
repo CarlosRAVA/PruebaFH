@@ -1,7 +1,7 @@
 package com.proyecto.servicios.service.sf;
 
 import com.proyecto.servicios.model.sf.UsuarioCreateRequest;
-import com.proyecto.servicios.model.sf.UsuarioIdRequest;
+import com.proyecto.servicios.model.sf.UsuarioEmailRequest;
 import com.proyecto.servicios.model.sf.UsuarioResponse;
 import com.proyecto.servicios.model.sf.UsuarioSearchRequest;
 import com.proyecto.servicios.model.sf.UsuarioStatusRequest;
@@ -15,13 +15,11 @@ public interface UsuarioService {
 
     List<UsuarioResponse> buscarUsuarios(UsuarioSearchRequest request);
 
-    UsuarioResponse consultarPorId(UsuarioIdRequest request);
-
     UsuarioResponse consultarPerfil(String correoAutenticado);
 
     UsuarioResponse actualizarUsuario(UsuarioUpdateRequest request, String correoAutenticado);
 
     UsuarioResponse cambiarEstatus(UsuarioStatusRequest request, String correoAutenticado);
 
-    void bajaLogica(UsuarioIdRequest request, String correoAutenticado);
+    void bajaLogica(UsuarioEmailRequest request, String correoAutenticado);
 }

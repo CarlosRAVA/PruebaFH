@@ -7,7 +7,7 @@ import com.proyecto.servicios.exceptions.DuplicateResourceException;
 import com.proyecto.servicios.exceptions.ResourceNotFoundException;
 import com.proyecto.servicios.exceptions.UnauthorizedAccessException;
 import com.proyecto.servicios.model.sf.UsuarioCreateRequest;
-import com.proyecto.servicios.model.sf.UsuarioIdRequest;
+import com.proyecto.servicios.model.sf.UsuarioEmailRequest;
 import com.proyecto.servicios.model.sf.UsuarioResponse;
 import com.proyecto.servicios.model.sf.UsuarioSearchRequest;
 import com.proyecto.servicios.model.sf.UsuarioStatusRequest;
@@ -85,14 +85,6 @@ public class UsuarioServiceImpl implements UsuarioService {
 
     @Override
     @Transactional(readOnly = true)
-    public UsuarioResponse consultarPorId(UsuarioIdRequest request) {
-        Usuario usuario = usuarioRepository.findById(request.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + request.getId()));
-        return new UsuarioResponse(usuario);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
     public UsuarioResponse consultarPerfil(String correoAutenticado) {
         if (correoAutenticado == null || correoAutenticado.isBlank()) {
             throw new UnauthorizedAccessException("Se requiere autenticación para acceder al perfil.");
@@ -105,19 +97,25 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Override
     @Transactional
     public UsuarioResponse actualizarUsuario(UsuarioUpdateRequest request, String correoAutenticado) {
-        Usuario usuario = usuarioRepository.findById(request.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + request.getId()));
+        Usuario usuario = null;
+        if (request.getCorreo() != null && !request.getCorreo().isBlank()) {
+            usuario = usuarioRepository.findByCorreo(request.getCorreo().trim().toLowerCase()).orElse(null);
+        }
+        if (usuario == null && request.getId() != null) {
+            usuario = usuarioRepository.findById(request.getId()).orElse(null);
+        }
+        if (usuario == null) {
+            throw new ResourceNotFoundException("Usuario no encontrado con correo: " + request.getCorreo());
+        }
 
         validarAutorizacion(usuario, correoAutenticado);
 
-        if (request.getCorreo() != null && !request.getCorreo().trim().isEmpty()) {
-            String nuevoCorreo = request.getCorreo().trim().toLowerCase();
-            if (!nuevoCorreo.equalsIgnoreCase(usuario.getCorreo())) {
-                if (usuarioRepository.findByCorreo(nuevoCorreo).isPresent()) {
-                    throw new DuplicateResourceException("El correo electrónico " + nuevoCorreo + " ya está en uso por otro usuario.");
-                }
-                usuario.setCorreo(nuevoCorreo);
+        String nuevoCorreo = request.getNuevoCorreo() != null ? request.getNuevoCorreo().trim().toLowerCase() : null;
+        if (nuevoCorreo != null && !nuevoCorreo.equalsIgnoreCase(usuario.getCorreo())) {
+            if (usuarioRepository.findByCorreo(nuevoCorreo).isPresent()) {
+                throw new DuplicateResourceException("El correo electrónico " + nuevoCorreo + " ya está en uso por otro usuario.");
             }
+            usuario.setCorreo(nuevoCorreo);
         }
 
         if (request.getPassword() != null && !request.getPassword().trim().isEmpty()) {
@@ -137,37 +135,44 @@ public class UsuarioServiceImpl implements UsuarioService {
             usuario.setCliente(nuevoCliente);
         }
 
-        // Los campos como fechaCreacion, id y activo se controlan por el servidor y no se alteran directamente aquí
         Usuario usuarioActualizado = usuarioRepository.save(usuario);
-        log.info("Usuario con ID {} actualizado correctamente", usuarioActualizado.getId());
+        log.info("Usuario con ID {} y correo {} actualizado correctamente", usuarioActualizado.getId(), usuarioActualizado.getCorreo());
         return new UsuarioResponse(usuarioActualizado);
     }
 
     @Override
     @Transactional
     public UsuarioResponse cambiarEstatus(UsuarioStatusRequest request, String correoAutenticado) {
-        Usuario usuario = usuarioRepository.findById(request.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + request.getId()));
+        Usuario usuario = null;
+        if (request.getCorreo() != null && !request.getCorreo().isBlank()) {
+            usuario = usuarioRepository.findByCorreo(request.getCorreo().trim().toLowerCase()).orElse(null);
+        }
+        if (usuario == null && request.getId() != null) {
+            usuario = usuarioRepository.findById(request.getId()).orElse(null);
+        }
+        if (usuario == null) {
+            throw new ResourceNotFoundException("Usuario no encontrado con correo: " + request.getCorreo());
+        }
 
         validarAutorizacion(usuario, correoAutenticado);
 
         usuario.setActivo(request.getActivo());
         Usuario actualizado = usuarioRepository.save(usuario);
-        log.info("Estatus de usuario ID {} actualizado a activo={}", actualizado.getId(), actualizado.getActivo());
+        log.info("Estatus de usuario correo {} actualizado a activo={}", actualizado.getCorreo(), actualizado.getActivo());
         return new UsuarioResponse(actualizado);
     }
 
     @Override
     @Transactional
-    public void bajaLogica(UsuarioIdRequest request, String correoAutenticado) {
-        Usuario usuario = usuarioRepository.findById(request.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + request.getId()));
+    public void bajaLogica(UsuarioEmailRequest request, String correoAutenticado) {
+        Usuario usuario = usuarioRepository.findByCorreo(request.getCorreo().trim().toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con correo: " + request.getCorreo()));
 
         validarAutorizacion(usuario, correoAutenticado);
 
         usuario.setActivo(false);
         usuarioRepository.save(usuario);
-        log.info("Baja lógica aplicada al usuario con ID: {}", usuario.getId());
+        log.info("Baja lógica aplicada al usuario con correo: {}", usuario.getCorreo());
     }
 
     private void validarAutorizacion(Usuario targetUser, String correoAutenticado) {

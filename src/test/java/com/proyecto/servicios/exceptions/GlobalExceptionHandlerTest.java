@@ -2,7 +2,7 @@ package com.proyecto.servicios.exceptions;
 
 import com.proyecto.servicios.model.common.ApiResponse;
 import com.proyecto.servicios.model.sf.UsuarioCreateRequest;
-import com.proyecto.servicios.model.sf.UsuarioIdRequest;
+import com.proyecto.servicios.model.sf.UsuarioEmailRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
@@ -73,6 +73,24 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("Timeout de servicio externo Gestopago -> 504")
+    void timeoutServicioExterno() {
+        ResponseEntity<ApiResponse<Object>> r = handler.handleExternalServiceTimeoutException(
+                new ExternalServiceTimeoutException("Timeout con Gestopago"));
+        assertEquals(HttpStatus.GATEWAY_TIMEOUT, r.getStatusCode());
+        assertFalse(r.getBody().isSuccess());
+    }
+
+    @Test
+    @DisplayName("Falla de servicio externo Gestopago -> 502")
+    void fallaServicioExterno() {
+        ResponseEntity<ApiResponse<Object>> r = handler.handleExternalServiceException(
+                new ExternalServiceException("Error en Gestopago"));
+        assertEquals(HttpStatus.BAD_GATEWAY, r.getStatusCode());
+        assertFalse(r.getBody().isSuccess());
+    }
+
+    @Test
     @DisplayName("Acceso no autorizado (propio) -> 403")
     void accesoNoAutorizado() {
         ResponseEntity<ApiResponse<Void>> r = handler.handleUnauthorizedAccessException(new UnauthorizedAccessException("x"));
@@ -139,7 +157,7 @@ class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("Violación de restricciones (ConstraintViolation) -> 400")
     void violacionDeRestricciones() {
-        Set<ConstraintViolation<UsuarioIdRequest>> violaciones = validator.validate(new UsuarioIdRequest(-1L));
+        Set<ConstraintViolation<UsuarioEmailRequest>> violaciones = validator.validate(new UsuarioEmailRequest("no-es-correo"));
         assertFalse(violaciones.isEmpty(), "El DTO inválido debe generar violaciones");
 
         ResponseEntity<ApiResponse<Void>> r = handler.handleConstraintViolationException(

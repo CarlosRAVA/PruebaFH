@@ -1,7 +1,9 @@
 package com.proyecto.servicios.entity.sf;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.Builder;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -12,9 +14,6 @@ import java.time.LocalDateTime;
 @Table(name = "cuentas")
 @Getter
 @Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
 public class Cuenta {
 
     @Id
@@ -41,4 +40,18 @@ public class Cuenta {
     @UpdateTimestamp
     @Column(name = "fecha_actualizacion")
     private LocalDateTime fechaActualizacion;
+
+    public Cuenta() {
+    }
+
+    @Builder
+    public Cuenta(Long id, Cliente cliente, String numeroCuenta, BigDecimal saldo, String estatus, LocalDateTime fechaCreacion, LocalDateTime fechaActualizacion) {
+        this.id = id;
+        this.cliente = cliente;
+        this.numeroCuenta = numeroCuenta;
+        this.saldo = saldo;
+        this.estatus = estatus;
+        this.fechaCreacion = fechaCreacion;
+        this.fechaActualizacion = fechaActualizacion;
+    }
 }

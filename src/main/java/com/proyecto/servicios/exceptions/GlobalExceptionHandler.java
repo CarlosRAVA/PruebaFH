@@ -124,6 +124,32 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(ExternalServiceTimeoutException.class)
+    public ResponseEntity<ApiResponse<Object>> handleExternalServiceTimeoutException(ExternalServiceTimeoutException ex) {
+        log.warn("Tiempo de espera agotado con servicio externo: {}", ex.getMessage());
+        return new ResponseEntity<>(
+                ApiResponse.<Object>builder()
+                        .success(false)
+                        .message(ex.getMessage())
+                        .data(ex.getData())
+                        .build(),
+                HttpStatus.GATEWAY_TIMEOUT
+        );
+    }
+
+    @ExceptionHandler(ExternalServiceException.class)
+    public ResponseEntity<ApiResponse<Object>> handleExternalServiceException(ExternalServiceException ex) {
+        log.warn("Falla de comunicación con servicio externo: {}", ex.getMessage());
+        return new ResponseEntity<>(
+                ApiResponse.<Object>builder()
+                        .success(false)
+                        .message(ex.getMessage())
+                        .data(ex.getData())
+                        .build(),
+                HttpStatus.BAD_GATEWAY
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(Exception ex) {
         log.error("Excepción inesperada capturada por el manejador global: ", ex);

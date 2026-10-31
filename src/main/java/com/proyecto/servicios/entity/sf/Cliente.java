@@ -1,7 +1,9 @@
 package com.proyecto.servicios.entity.sf;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.Builder;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -13,9 +15,6 @@ import java.time.LocalDateTime;
 @Table(name = "clientes")
 @Getter
 @Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
 public class Cliente {
 
     @Id
@@ -71,7 +70,6 @@ public class Cliente {
     @Column(name = "ingreso_mensual", nullable = false, precision = 15, scale = 2)
     private BigDecimal ingresoMensual;
 
-    @Builder.Default
     @Column(nullable = false)
     private Boolean activo = true;
 
@@ -88,4 +86,34 @@ public class Cliente {
 
     @OneToOne(mappedBy = "cliente", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private Usuario usuario;
+
+    public Cliente() {
+        this.activo = true;
+    }
+
+    @Builder
+    public Cliente(Long id, String nombre, String segundoNombre, String apellidoPaterno, String apellidoMaterno, LocalDate fechaNacimiento, String curp, String rfc, String sexo, CatPais paisNacionalidad, String estadoCivil, String correoElectronico, Long telefonoMovil, Long telefonoAlternativo, String ocupacion, String empresa, BigDecimal ingresoMensual, Boolean activo, LocalDateTime fechaCreacion, LocalDateTime fechaActualizacion, Domicilio domicilio, Usuario usuario) {
+        this.id = id;
+        this.nombre = nombre;
+        this.segundoNombre = segundoNombre;
+        this.apellidoPaterno = apellidoPaterno;
+        this.apellidoMaterno = apellidoMaterno;
+        this.fechaNacimiento = fechaNacimiento;
+        this.curp = curp;
+        this.rfc = rfc;
+        this.sexo = sexo;
+        this.paisNacionalidad = paisNacionalidad;
+        this.estadoCivil = estadoCivil;
+        this.correoElectronico = correoElectronico;
+        this.telefonoMovil = telefonoMovil;
+        this.telefonoAlternativo = telefonoAlternativo;
+        this.ocupacion = ocupacion;
+        this.empresa = empresa;
+        this.ingresoMensual = ingresoMensual;
+        this.activo = activo != null ? activo : true;
+        this.fechaCreacion = fechaCreacion;
+        this.fechaActualizacion = fechaActualizacion;
+        this.domicilio = domicilio;
+        this.usuario = usuario;
+    }
 }

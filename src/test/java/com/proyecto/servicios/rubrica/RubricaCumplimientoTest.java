@@ -11,9 +11,11 @@ import com.proyecto.servicios.exceptions.GlobalExceptionHandler;
 import com.proyecto.servicios.exceptions.ResourceNotFoundException;
 import com.proyecto.servicios.exceptions.UnauthorizedAccessException;
 import com.proyecto.servicios.exceptions.ValidationException;
+import com.proyecto.servicios.exceptions.ExternalServiceTimeoutException;
+import com.proyecto.servicios.exceptions.ExternalServiceException;
 import com.proyecto.servicios.model.common.ApiResponse;
 import com.proyecto.servicios.model.sf.UsuarioCreateRequest;
-import com.proyecto.servicios.model.sf.UsuarioIdRequest;
+import com.proyecto.servicios.model.sf.UsuarioEmailRequest;
 import com.proyecto.servicios.model.sf.UsuarioResponse;
 import com.proyecto.servicios.repositorys.sf.UsuarioRepository;
 import com.proyecto.servicios.service.sf.UsuarioService;
@@ -21,8 +23,7 @@ import com.proyecto.servicios.service.sf.Impl.UsuarioServiceImpl;
 import jakarta.persistence.Entity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -165,9 +166,9 @@ class RubricaCumplimientoTest {
     void dtoRequestUsanBeanValidation() throws NoSuchFieldException {
         assertTrue(UsuarioCreateRequest.class.getDeclaredField("correo").isAnnotationPresent(Email.class),
                 "UsuarioCreateRequest.correo debe tener @Email");
-        assertTrue(UsuarioIdRequest.class.getDeclaredField("id").isAnnotationPresent(NotNull.class)
-                        && UsuarioIdRequest.class.getDeclaredField("id").isAnnotationPresent(Positive.class),
-                "UsuarioIdRequest.id debe tener @NotNull y @Positive");
+        assertTrue(UsuarioEmailRequest.class.getDeclaredField("correo").isAnnotationPresent(NotBlank.class)
+                        && UsuarioEmailRequest.class.getDeclaredField("correo").isAnnotationPresent(Email.class),
+                "UsuarioEmailRequest.correo debe tener @NotBlank y @Email");
     }
 
     @Test
@@ -295,7 +296,8 @@ class RubricaCumplimientoTest {
     @DisplayName("13. Las excepciones propias extienden RuntimeException")
     void excepcionesPropiasExtiendenRuntimeException() {
         Class<?>[] propias = {BusinessException.class, DuplicateResourceException.class,
-                ResourceNotFoundException.class, UnauthorizedAccessException.class, ValidationException.class};
+                ResourceNotFoundException.class, UnauthorizedAccessException.class, ValidationException.class,
+                ExternalServiceTimeoutException.class, ExternalServiceException.class};
         for (Class<?> excepcion : propias) {
             assertTrue(RuntimeException.class.isAssignableFrom(excepcion),
                     excepcion.getSimpleName() + " debe extender RuntimeException");
@@ -317,5 +319,17 @@ class RubricaCumplimientoTest {
         }
         assertTrue(campos.containsAll(Arrays.asList("success", "message", "data", "timestamp", "errors")),
                 "ApiResponse debe contener success, message, data, timestamp y errors. Campos actuales: " + campos);
+    }
+
+    @Test
+    @DisplayName("15. SEGURIDAD: application.properties no expone tokens Bearer hardcodeados")
+    void applicationPropertiesSinTokensHardcodeados() throws IOException {
+        Path propsPath = Paths.get("src", "main", "resources", "application.properties");
+        assertTrue(Files.exists(propsPath), "Debe existir application.properties");
+        String contenido = Files.readString(propsPath);
+        assertTrue(contenido.contains("gestopago.service.send-tx.token=${GESTOPAGO_TOKEN:}"),
+                "El token de sendTx debe administrarse mediante variable de entorno ${GESTOPAGO_TOKEN:}");
+        assertFalse(contenido.contains("qmzAAEYF"),
+                "No debe existir ningún token estático hardcodeado en application.properties");
     }
 }
