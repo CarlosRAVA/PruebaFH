@@ -1,6 +1,7 @@
 package com.proyecto.servicios.service.sf.Impl;
 
 import com.proyecto.servicios.entity.sf.Cliente;
+import com.proyecto.servicios.entity.sf.SesionUsuario;
 import com.proyecto.servicios.entity.sf.Usuario;
 import com.proyecto.servicios.exceptions.BusinessException;
 import com.proyecto.servicios.exceptions.DuplicateResourceException;
@@ -13,16 +14,21 @@ import com.proyecto.servicios.model.sf.UsuarioSearchRequest;
 import com.proyecto.servicios.model.sf.UsuarioStatusRequest;
 import com.proyecto.servicios.model.sf.UsuarioUpdateRequest;
 import com.proyecto.servicios.repositorys.sf.ClienteRepository;
+import com.proyecto.servicios.repositorys.sf.SesionUsuarioRepository;
 import com.proyecto.servicios.repositorys.sf.UsuarioRepository;
 import com.proyecto.servicios.repositorys.sf.UsuarioSpecification;
 import com.proyecto.servicios.service.sf.UsuarioService;
+import com.proyecto.servicios.util.DataMaskingUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -39,6 +45,9 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired(required = false)
+    private SesionUsuarioRepository sesionUsuarioRepository;
+
     @Override
     @Transactional
     public UsuarioResponse crearUsuario(UsuarioCreateRequest request) {
@@ -46,6 +55,21 @@ public class UsuarioServiceImpl implements UsuarioService {
 
         if (usuarioRepository.findByCorreo(correoNormalizado).isPresent()) {
             throw new DuplicateResourceException("El correo electrónico " + correoNormalizado + " ya está registrado en el sistema.");
+        }
+
+        boolean esAdminActual = esCallerAdmin();
+        String rolSolicitado = (request.getRol() != null && !request.getRol().isBlank())
+                ? request.getRol().trim().toUpperCase()
+                : "ROLE_USER";
+
+        // Prevención de escalada de privilegios en registro público: solo un ADMIN autenticado puede asignar roles distintos a ROLE_USER.
+        if (!esAdminActual && !"ROLE_USER".equals(rolSolicitado)) {
+            throw new UnauthorizedAccessException("No tiene autorización para asignar el rol " + rolSolicitado + ".");
+        }
+
+        // Prevención de secuestro de cuentas/clientes: solo un ADMIN puede vincular manualmente un usuario a un clienteId existente.
+        if (!esAdminActual && request.getClienteId() != null) {
+            throw new UnauthorizedAccessException("No tiene autorización para vincular un usuario a un cliente existente.");
         }
 
         Cliente cliente = null;
@@ -66,12 +90,14 @@ public class UsuarioServiceImpl implements UsuarioService {
                 .correo(correoNormalizado)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .cliente(cliente)
-                .rol(request.getRol() != null && !request.getRol().isBlank() ? request.getRol().toUpperCase() : "ROLE_USER")
+                .rol(esAdminActual ? rolSolicitado : "ROLE_USER")
                 .activo(true)
+                .dobleFactorHabilitado(true)
                 .build();
 
         Usuario guardado = usuarioRepository.save(usuario);
-        log.info("Usuario creado exitosamente con ID: {} y correo: {}", guardado.getId(), guardado.getCorreo());
+        log.info("Usuario creado exitosamente con ID: {} y correo: {}",
+                guardado.getId(), DataMaskingUtils.maskCorreo(guardado.getCorreo()));
         return new UsuarioResponse(guardado);
     }
 
@@ -108,7 +134,8 @@ public class UsuarioServiceImpl implements UsuarioService {
             throw new ResourceNotFoundException("Usuario no encontrado con correo: " + request.getCorreo());
         }
 
-        validarAutorizacion(usuario, correoAutenticado);
+        boolean esAdminSolicitante = validarAutorizacionYVerificarAdmin(usuario, correoAutenticado);
+        boolean revocarSesiones = false;
 
         String nuevoCorreo = request.getNuevoCorreo() != null ? request.getNuevoCorreo().trim().toLowerCase() : null;
         if (nuevoCorreo != null && !nuevoCorreo.equalsIgnoreCase(usuario.getCorreo())) {
@@ -116,27 +143,46 @@ public class UsuarioServiceImpl implements UsuarioService {
                 throw new DuplicateResourceException("El correo electrónico " + nuevoCorreo + " ya está en uso por otro usuario.");
             }
             usuario.setCorreo(nuevoCorreo);
+            revocarSesiones = true;
         }
 
         if (request.getPassword() != null && !request.getPassword().trim().isEmpty()) {
             usuario.setPassword(passwordEncoder.encode(request.getPassword()));
+            revocarSesiones = true;
         }
 
         if (request.getRol() != null && !request.getRol().trim().isEmpty()) {
-            usuario.setRol(request.getRol().toUpperCase());
+            String rolDeseado = request.getRol().trim().toUpperCase();
+            if (!rolDeseado.equalsIgnoreCase(usuario.getRol())) {
+                if (!esAdminSolicitante) {
+                    throw new UnauthorizedAccessException("Solo un administrador puede modificar el rol de un usuario.");
+                }
+                usuario.setRol(rolDeseado);
+                revocarSesiones = true;
+            }
         }
 
         if (request.getClienteId() != null) {
-            Cliente nuevoCliente = clienteRepository.findById(request.getClienteId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado con ID: " + request.getClienteId()));
-            if (!nuevoCliente.getActivo()) {
-                throw new BusinessException("No es posible asociar el usuario a un cliente inactivo.");
+            Long clienteActualId = usuario.getCliente() != null ? usuario.getCliente().getId() : null;
+            if (!request.getClienteId().equals(clienteActualId)) {
+                if (!esAdminSolicitante) {
+                    throw new UnauthorizedAccessException("Solo un administrador puede reasignar el cliente vinculado al usuario.");
+                }
+                Cliente nuevoCliente = clienteRepository.findById(request.getClienteId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado con ID: " + request.getClienteId()));
+                if (!nuevoCliente.getActivo()) {
+                    throw new BusinessException("No es posible asociar el usuario a un cliente inactivo.");
+                }
+                usuario.setCliente(nuevoCliente);
             }
-            usuario.setCliente(nuevoCliente);
         }
 
         Usuario usuarioActualizado = usuarioRepository.save(usuario);
-        log.info("Usuario con ID {} y correo {} actualizado correctamente", usuarioActualizado.getId(), usuarioActualizado.getCorreo());
+        if (revocarSesiones) {
+            revocarSesionesActivas(usuarioActualizado.getId(), "CAMBIO_CREDENCIALES_O_PERFIL");
+        }
+        log.info("Usuario con ID {} y correo {} actualizado correctamente",
+                usuarioActualizado.getId(), DataMaskingUtils.maskCorreo(usuarioActualizado.getCorreo()));
         return new UsuarioResponse(usuarioActualizado);
     }
 
@@ -154,11 +200,15 @@ public class UsuarioServiceImpl implements UsuarioService {
             throw new ResourceNotFoundException("Usuario no encontrado con correo: " + request.getCorreo());
         }
 
-        validarAutorizacion(usuario, correoAutenticado);
+        validarAutorizacionYVerificarAdmin(usuario, correoAutenticado);
 
         usuario.setActivo(request.getActivo());
         Usuario actualizado = usuarioRepository.save(usuario);
-        log.info("Estatus de usuario correo {} actualizado a activo={}", actualizado.getCorreo(), actualizado.getActivo());
+        if (Boolean.FALSE.equals(actualizado.getActivo())) {
+            revocarSesionesActivas(actualizado.getId(), "USUARIO_DESACTIVADO");
+        }
+        log.info("Estatus de usuario {} actualizado a activo={}",
+                DataMaskingUtils.maskCorreo(actualizado.getCorreo()), actualizado.getActivo());
         return new UsuarioResponse(actualizado);
     }
 
@@ -168,27 +218,56 @@ public class UsuarioServiceImpl implements UsuarioService {
         Usuario usuario = usuarioRepository.findByCorreo(request.getCorreo().trim().toLowerCase())
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con correo: " + request.getCorreo()));
 
-        validarAutorizacion(usuario, correoAutenticado);
+        validarAutorizacionYVerificarAdmin(usuario, correoAutenticado);
 
         usuario.setActivo(false);
         usuarioRepository.save(usuario);
-        log.info("Baja lógica aplicada al usuario con correo: {}", usuario.getCorreo());
+        revocarSesionesActivas(usuario.getId(), "BAJA_LOGICA_USUARIO");
+        log.info("Baja lógica aplicada al usuario: {}", DataMaskingUtils.maskCorreo(usuario.getCorreo()));
     }
 
-    private void validarAutorizacion(Usuario targetUser, String correoAutenticado) {
+    private boolean validarAutorizacionYVerificarAdmin(Usuario targetUser, String correoAutenticado) {
+        // Fail-closed: nunca permitir modificar o dar de baja un usuario sin identidad autenticada.
         if (correoAutenticado == null || correoAutenticado.isBlank()) {
-            return;
+            throw new UnauthorizedAccessException("Se requiere autenticación para realizar esta operación.");
         }
 
-        if (correoAutenticado.equalsIgnoreCase(targetUser.getCorreo())) {
-            return;
+        if (esCallerAdmin()) {
+            return true;
+        }
+
+        if (correoAutenticado.trim().equalsIgnoreCase(targetUser.getCorreo())) {
+            return false;
         }
 
         Usuario solicitante = usuarioRepository.findByCorreo(correoAutenticado.trim().toLowerCase()).orElse(null);
         if (solicitante != null && "ROLE_ADMIN".equalsIgnoreCase(solicitante.getRol())) {
-            return;
+            return true;
         }
 
         throw new UnauthorizedAccessException("No tiene autorización para acceder o modificar los datos de este usuario.");
+    }
+
+    private boolean esCallerAdmin() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    }
+
+    private void revocarSesionesActivas(Long usuarioId, String motivo) {
+        if (sesionUsuarioRepository == null || usuarioId == null) {
+            return;
+        }
+        List<SesionUsuario> activas = sesionUsuarioRepository.findByUsuarioIdAndActivaTrue(usuarioId);
+        if (activas == null || activas.isEmpty()) {
+            return;
+        }
+        LocalDateTime ahora = LocalDateTime.now();
+        for (SesionUsuario sesion : activas) {
+            sesion.setActiva(false);
+            sesion.setFechaCierre(ahora);
+            sesion.setMotivoCierre(motivo);
+            sesionUsuarioRepository.save(sesion);
+        }
     }
 }

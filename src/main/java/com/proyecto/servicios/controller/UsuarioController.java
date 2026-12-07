@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -35,6 +36,7 @@ public class UsuarioController {
     }
 
     @PostMapping("/buscar")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Único endpoint de consulta y búsqueda dinámica de usuarios combinando filtros (nombre, correo electrónico, etc.)")
     public ResponseEntity<ApiResponse<List<UsuarioResponse>>> buscarUsuarios(@Valid @RequestBody(required = false) UsuarioSearchRequest request) {
         List<UsuarioResponse> resultados = usuarioService.buscarUsuarios(request);

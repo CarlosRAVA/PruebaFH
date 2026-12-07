@@ -17,5 +17,7 @@ public interface TransaccionHelper {
     Transaccion marcarEnConciliacion(Long transaccionId, String motivoTimeout);
 
     Transaccion conciliar(String folio, ResultadoConciliacion resultado, String numAutorizacion, String motivo);
+
+    Transaccion registrarEnvioTicket(Long transaccionId, String leyendaFallback, String correoDestino, boolean enviado);
 }
 

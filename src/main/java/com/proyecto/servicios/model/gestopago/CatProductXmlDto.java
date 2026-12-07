@@ -10,12 +10,39 @@ public class CatProductXmlDto {
     @XmlElement(name = "PRODUCTOS")
     private ProductosWrapper productosWrapper;
 
+    @XmlElement(name = "NUM_AUTORIZACION")
+    private String numAutorizacion;
+
+    @XmlElement(name = "MENSAJE")
+    private MensajeErrorXml mensaje;
+
     public List<ProductXmlItem> getProducts() {
         return productosWrapper != null ? productosWrapper.getProductList() : null;
     }
     public void setProducts(List<ProductXmlItem> products) {
         if (this.productosWrapper == null) this.productosWrapper = new ProductosWrapper();
         this.productosWrapper.setProductList(products);
+    }
+
+    public String getNumAutorizacion() { return numAutorizacion; }
+    public void setNumAutorizacion(String numAutorizacion) { this.numAutorizacion = numAutorizacion; }
+
+    public MensajeErrorXml getMensaje() { return mensaje; }
+    public void setMensaje(MensajeErrorXml mensaje) { this.mensaje = mensaje; }
+
+    @XmlAccessorType(XmlAccessType.FIELD)
+    public static class MensajeErrorXml {
+        @XmlElement(name = "CODIGO")
+        private String codigo;
+
+        @XmlElement(name = "TEXTO")
+        private String texto;
+
+        public String getCodigo() { return codigo; }
+        public void setCodigo(String codigo) { this.codigo = codigo; }
+
+        public String getTexto() { return texto; }
+        public void setTexto(String texto) { this.texto = texto; }
     }
 
     @XmlAccessorType(XmlAccessType.FIELD)

@@ -41,3 +41,9 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+
+### Variables de entorno locales ###
+.env
+.env.*
+!.env.example
+web-app/.env.local

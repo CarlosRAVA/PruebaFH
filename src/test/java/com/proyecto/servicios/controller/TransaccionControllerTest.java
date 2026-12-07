@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -94,7 +95,7 @@ class TransaccionControllerTest {
                 .numeroCuenta("")
                 .idServicio("")
                 .idProducto("")
-                .monto(new BigDecimal("-10.00")) // Negativo
+                .monto(new BigDecimal("-10.00"))
                 .referencia("")
                 .build();
 
@@ -274,5 +275,59 @@ class TransaccionControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.estatus").value("CONCILIADA_EXITOSA"));
     }
-}
 
+    @Test
+    @DisplayName("POST /transacciones/historial -> 200 OK con operaciones exitosas paginadas")
+    void testConsultarHistorialRetorna200() throws Exception {
+        HistorialComprasRequest request = new HistorialComprasRequest();
+        request.setPage(0);
+        request.setSize(10);
+
+        TransaccionResponse op = TransaccionResponse.builder()
+                .folio("TX-20261117-001")
+                .numeroCuenta("1234567890")
+                .nombreProducto("ABIB 100")
+                .monto(new BigDecimal("100.00"))
+                .estatus(EstadoTransaccion.EXITOSA)
+                .numAutorizacionProveedor("AUT-999")
+                .fechaTransaccion(LocalDateTime.now())
+                .build();
+
+        HistorialPaginadoResponse historial = HistorialPaginadoResponse.builder()
+                .operaciones(List.of(op))
+                .paginaActual(0)
+                .tamanoPagina(10)
+                .totalElementos(1)
+                .totalPaginas(1)
+                .tieneSiguiente(false)
+                .tieneAnterior(false)
+                .build();
+
+        when(transaccionService.consultarHistorial(any())).thenReturn(historial);
+
+        mockMvc.perform(post("/transacciones/historial")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.operaciones[0].folio").value("TX-20261117-001"))
+                .andExpect(jsonPath("$.data.operaciones[0].estatus").value("EXITOSA"))
+                .andExpect(jsonPath("$.data.totalElementos").value(1));
+    }
+
+    @Test
+    @DisplayName("POST /transacciones/historial cuenta de otro usuario -> 403 Forbidden")
+    void testConsultarHistorialOtroUsuarioRetorna403() throws Exception {
+        HistorialComprasRequest request = new HistorialComprasRequest();
+        request.setNumeroCuenta("9999999999");
+
+        when(transaccionService.consultarHistorial(any()))
+                .thenThrow(new UnauthorizedAccessException("No tiene autorización para consultar el historial de otra cuenta."));
+
+        mockMvc.perform(post("/transacciones/historial")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+}

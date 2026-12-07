@@ -1,4 +1,4 @@
-﻿[
+[
     {
         "caso":  "Login con credenciales inexistentes",
         "metodo":  "POST",

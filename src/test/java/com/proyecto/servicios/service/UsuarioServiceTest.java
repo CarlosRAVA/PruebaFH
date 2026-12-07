@@ -1,17 +1,16 @@
 package com.proyecto.servicios.service;
 
-import com.proyecto.servicios.entity.sf.Cliente;
 import com.proyecto.servicios.entity.sf.Usuario;
 import com.proyecto.servicios.exceptions.DuplicateResourceException;
 import com.proyecto.servicios.exceptions.ResourceNotFoundException;
 import com.proyecto.servicios.exceptions.UnauthorizedAccessException;
 import com.proyecto.servicios.model.sf.*;
-import com.proyecto.servicios.repositorys.sf.ClienteRepository;
 import com.proyecto.servicios.repositorys.sf.UsuarioRepository;
 import com.proyecto.servicios.service.sf.Impl.UsuarioServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -31,9 +30,6 @@ public class UsuarioServiceTest {
 
     @Mock
     private UsuarioRepository usuarioRepository;
-
-    @Mock
-    private ClienteRepository clienteRepository;
 
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -134,7 +130,7 @@ public class UsuarioServiceTest {
                 .activo(true)
                 .build();
 
-        when(usuarioRepository.findAll(any(Specification.class))).thenReturn(List.of(usuarioMock));
+        when(usuarioRepository.findAll(ArgumentMatchers.<Specification<Usuario>>any())).thenReturn(List.of(usuarioMock));
 
         List<UsuarioResponse> resultados = usuarioService.buscarUsuarios(request);
 

@@ -8,5 +8,7 @@ public interface GestoPagoTokenService {
 
     void renovarToken();
 
+    void forzarRenovacionToken();
+
     Optional<GestoPagoToken> obtenerTokenActivo(Integer idDistribuidor, String codigoDispositivo);
 }

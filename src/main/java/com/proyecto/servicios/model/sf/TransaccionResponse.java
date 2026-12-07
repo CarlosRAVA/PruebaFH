@@ -8,6 +8,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 /**
  * DTO de respuesta para operaciones financieras.
@@ -28,6 +29,10 @@ public class TransaccionResponse {
     private EstadoTransaccion estatus;
     private String numAutorizacionProveedor;
     private String mensaje;
+    private String leyendaProducto;
+    private String correoTicket;
+    private Boolean ticketEnviadoCorreo;
+    private LocalDateTime fechaEnvioTicket;
     private LocalDateTime fechaTransaccion;
 
     public TransaccionResponse() {
@@ -38,7 +43,9 @@ public class TransaccionResponse {
                                String idServicio, String nombreServicio, String idProducto,
                                String nombreProducto, String referencia, BigDecimal monto,
                                EstadoTransaccion estatus, String numAutorizacionProveedor,
-                               String mensaje, LocalDateTime fechaTransaccion) {
+                               String mensaje, String leyendaProducto, String correoTicket,
+                               Boolean ticketEnviadoCorreo, LocalDateTime fechaEnvioTicket,
+                               LocalDateTime fechaTransaccion) {
         this.folio = folio;
         this.claveIdempotencia = claveIdempotencia;
         this.numeroCuenta = DataMaskingUtils.maskNumeroCuenta(numeroCuenta);
@@ -50,7 +57,11 @@ public class TransaccionResponse {
         this.monto = monto;
         this.estatus = estatus;
         this.numAutorizacionProveedor = numAutorizacionProveedor;
-        this.mensaje = mensaje;
+        this.mensaje = sanitizarMensaje(mensaje);
+        this.leyendaProducto = leyendaProducto;
+        this.correoTicket = correoTicket != null ? DataMaskingUtils.maskCorreo(correoTicket) : null;
+        this.ticketEnviadoCorreo = ticketEnviadoCorreo;
+        this.fechaEnvioTicket = fechaEnvioTicket;
         this.fechaTransaccion = fechaTransaccion;
     }
 
@@ -67,9 +78,24 @@ public class TransaccionResponse {
             this.monto = entity.getMonto();
             this.estatus = entity.getEstatus();
             this.numAutorizacionProveedor = entity.getNumAutorizacionProveedor();
-            this.mensaje = entity.getMensajeProveedor() != null ? entity.getMensajeProveedor() : entity.getMotivoFallo();
+            this.mensaje = sanitizarMensaje(entity.getMensajeProveedor() != null ? entity.getMensajeProveedor() : entity.getMotivoFallo());
+            this.leyendaProducto = entity.getLeyendaProducto();
+            this.correoTicket = entity.getCorreoTicket() != null ? DataMaskingUtils.maskCorreo(entity.getCorreoTicket()) : null;
+            this.ticketEnviadoCorreo = entity.getTicketEnviadoCorreo();
+            this.fechaEnvioTicket = entity.getFechaEnvioTicket();
             this.fechaTransaccion = entity.getFechaActualizacion() != null ? entity.getFechaActualizacion() : entity.getFechaCreacion();
         }
+    }
+
+    private static String sanitizarMensaje(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String lower = raw.toLowerCase(Locale.ROOT);
+        if (lower.contains("simulada en modo pruebas") || lower.contains("sin cobro real en proveedor externo")) {
+            return null;
+        }
+        return raw;
     }
 }
 

@@ -67,6 +67,18 @@ public class Transaccion {
     @Column(name = "motivo_fallo", length = 500)
     private String motivoFallo;
 
+    @Column(name = "leyenda_producto", columnDefinition = "TEXT")
+    private String leyendaProducto;
+
+    @Column(name = "correo_ticket", length = 150)
+    private String correoTicket;
+
+    @Column(name = "ticket_enviado_correo", nullable = false)
+    private Boolean ticketEnviadoCorreo = Boolean.FALSE;
+
+    @Column(name = "fecha_envio_ticket")
+    private LocalDateTime fechaEnvioTicket;
+
     @CreationTimestamp
     @Column(name = "fecha_creacion", updatable = false)
     private LocalDateTime fechaCreacion;
@@ -83,7 +95,9 @@ public class Transaccion {
                        String idServicio, String nombreServicio, String idProducto, String nombreProducto,
                        String referencia, BigDecimal monto, EstadoTransaccion estatus,
                        String codigoRespuestaProveedor, String mensajeProveedor, String numAutorizacionProveedor,
-                       String motivoFallo, LocalDateTime fechaCreacion, LocalDateTime fechaActualizacion) {
+                       String motivoFallo, String leyendaProducto, String correoTicket,
+                       Boolean ticketEnviadoCorreo, LocalDateTime fechaEnvioTicket,
+                       LocalDateTime fechaCreacion, LocalDateTime fechaActualizacion) {
         this.id = id;
         this.folio = folio;
         this.claveIdempotencia = claveIdempotencia;
@@ -100,6 +114,10 @@ public class Transaccion {
         this.mensajeProveedor = mensajeProveedor;
         this.numAutorizacionProveedor = numAutorizacionProveedor;
         this.motivoFallo = motivoFallo;
+        this.leyendaProducto = leyendaProducto;
+        this.correoTicket = correoTicket;
+        this.ticketEnviadoCorreo = ticketEnviadoCorreo != null ? ticketEnviadoCorreo : Boolean.FALSE;
+        this.fechaEnvioTicket = fechaEnvioTicket;
         this.fechaCreacion = fechaCreacion;
         this.fechaActualizacion = fechaActualizacion;
     }

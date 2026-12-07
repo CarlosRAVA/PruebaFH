@@ -2,6 +2,7 @@ package com.proyecto.servicios.repositorys.sf;
 
 import com.proyecto.servicios.entity.sf.Cuenta;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -15,6 +16,7 @@ import java.util.Optional;
 @Repository
 public interface CuentaRepository extends JpaRepository<Cuenta, Long>, JpaSpecificationExecutor<Cuenta> {
 
+    @EntityGraph(attributePaths = {"cliente"})
     Optional<Cuenta> findByNumeroCuenta(String numeroCuenta);
 
     /**

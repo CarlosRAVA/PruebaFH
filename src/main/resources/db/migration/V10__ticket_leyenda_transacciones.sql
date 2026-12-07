@@ -1,0 +1,5 @@
+ALTER TABLE transacciones
+    ADD COLUMN IF NOT EXISTS leyenda_producto TEXT,
+    ADD COLUMN IF NOT EXISTS correo_ticket VARCHAR(150),
+    ADD COLUMN IF NOT EXISTS ticket_enviado_correo BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS fecha_envio_ticket TIMESTAMP;

@@ -58,18 +58,33 @@ public class TransaccionHelperImpl implements TransaccionHelper {
             throw new BusinessException("El cliente titular de la cuenta se encuentra inactivo y no está autorizado para operar.");
         }
 
-        // 4. Validación de identidad y autorización del cliente sobre la cuenta
-        if (!esAdmin && correoAutenticado != null && cuenta.getCliente() != null) {
-            String correoCliente = cuenta.getCliente().getCorreoElectronico();
-            if (correoCliente != null && !correoCliente.trim().equalsIgnoreCase(correoAutenticado.trim())) {
-                log.warn("Intento de débito no autorizado: usuario={} sobre cuenta={}",
-                        DataMaskingUtils.maskCorreo(correoAutenticado),
-                        DataMaskingUtils.maskNumeroCuenta(cuenta.getNumeroCuenta()));
-                throw new UnauthorizedAccessException("No tiene autorización para realizar cargos sobre esta cuenta.");
+        // 4. Validación fail-closed de identidad y autorización del cliente sobre la cuenta
+        if (!esAdmin) {
+            if (correoAutenticado == null || correoAutenticado.isBlank()) {
+                throw new UnauthorizedAccessException("Se requiere autenticación válida para realizar cargos sobre una cuenta.");
+            }
+            if (cuenta.getCliente() != null) {
+                String correoCliente = cuenta.getCliente().getCorreoElectronico();
+                if (correoCliente == null || !correoCliente.trim().equalsIgnoreCase(correoAutenticado.trim())) {
+                    log.warn("Intento de débito no autorizado: usuario={} sobre cuenta={}",
+                            DataMaskingUtils.maskCorreo(correoAutenticado),
+                            DataMaskingUtils.maskNumeroCuenta(cuenta.getNumeroCuenta()));
+                    throw new UnauthorizedAccessException("No tiene autorización para realizar cargos sobre esta cuenta.");
+                }
             }
         }
 
-        // 5. Prevención de reintentos ciegos o cargos duplicados bajo el bloqueo pesimista:
+        // 5. Doble verificación de clave de idempotencia bajo bloqueo pesimista (evita race condition concurrente)
+        Optional<Transaccion> duplicadaPorClave = transaccionRepository.findByClaveIdempotencia(request.getClaveIdempotencia().trim());
+        if (duplicadaPorClave.isPresent()) {
+            Transaccion previa = duplicadaPorClave.get();
+            throw new DuplicateResourceException(
+                    "La clave de idempotencia '" + request.getClaveIdempotencia()
+                    + "' ya está registrada con estatus " + previa.getEstatus() + " (Folio: " + previa.getFolio() + ")."
+            );
+        }
+
+        // 5b. Prevención de reintentos ciegos o cargos duplicados bajo el bloqueo pesimista:
         // Si existe una operación idéntica en PROCESANDO o EN_CONCILIACION, no se permite reintentar sin conciliar primero
         Optional<Transaccion> pendienteOpt = transaccionRepository
                 .findFirstByNumeroCuentaAndIdServicioAndIdProductoAndReferenciaAndMontoAndEstatusIn(
@@ -104,18 +119,32 @@ public class TransaccionHelperImpl implements TransaccionHelper {
 
         // 8. Generación de folio único y persistencia de la transacción en estado PROCESANDO
         String folio = generarFolio();
+        String nombreServicio = producto != null && producto.getServicio() != null && !producto.getServicio().isBlank()
+                ? producto.getServicio().trim()
+                : "SERVICIO";
+        String leyenda = (producto != null && producto.getLegend() != null && !producto.getLegend().isBlank())
+                ? producto.getLegend().trim()
+                : "Conserva tu comprobante de pago para cualquier aclaración con " + nombreServicio + ".";
+        String correoCliente = (cuenta.getCliente() != null && cuenta.getCliente().getCorreoElectronico() != null
+                && !cuenta.getCliente().getCorreoElectronico().isBlank())
+                ? cuenta.getCliente().getCorreoElectronico().trim()
+                : correoAutenticado;
+
         Transaccion transaccion = Transaccion.builder()
                 .folio(folio)
                 .claveIdempotencia(request.getClaveIdempotencia().trim())
                 .cuenta(cuenta)
                 .numeroCuenta(cuenta.getNumeroCuenta())
                 .idServicio(request.getIdServicio().trim())
-                .nombreServicio(producto != null ? producto.getServicio() : "SERVICIO")
+                .nombreServicio(nombreServicio)
                 .idProducto(request.getIdProducto().trim())
                 .nombreProducto(producto != null ? producto.getNombreProducto() : "PRODUCTO")
                 .referencia(request.getReferencia().trim())
                 .monto(request.getMonto())
                 .estatus(EstadoTransaccion.PROCESANDO)
+                .leyendaProducto(leyenda)
+                .correoTicket(correoCliente)
+                .ticketEnviadoCorreo(Boolean.FALSE)
                 .motivoFallo(null)
                 .build();
 
@@ -129,6 +158,13 @@ public class TransaccionHelperImpl implements TransaccionHelper {
     public Transaccion confirmarTransaccionExitosa(Long transaccionId, GestoPagoTxResult resultado) {
         Transaccion tx = transaccionRepository.findById(transaccionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada con ID: " + transaccionId));
+
+        if (tx.getEstatus() == EstadoTransaccion.EXITOSA || tx.getEstatus() == EstadoTransaccion.CONCILIADA_EXITOSA) {
+            return tx;
+        }
+        if (tx.getEstatus() != EstadoTransaccion.PROCESANDO) {
+            throw new BusinessException("No se puede confirmar como EXITOSA una transacción en estatus " + tx.getEstatus());
+        }
 
         tx.setEstatus(EstadoTransaccion.EXITOSA);
         tx.setCodigoRespuestaProveedor(resultado.getCodigoMensaje());
@@ -147,6 +183,12 @@ public class TransaccionHelperImpl implements TransaccionHelper {
     public Transaccion revertirPorRechazoProveedor(Long transaccionId, String codigoError, String mensajeError) {
         Transaccion tx = transaccionRepository.findById(transaccionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada con ID: " + transaccionId));
+
+        // Guardia anti doble reembolso: solo una transacción en PROCESANDO puede revertirse automáticamente.
+        if (tx.getEstatus() != EstadoTransaccion.PROCESANDO) {
+            log.warn("Intento de reversión omitido para folio={} porque su estatus actual es {}", tx.getFolio(), tx.getEstatus());
+            return tx;
+        }
 
         // Compensación atómica: Se re-bloquea la cuenta y se reembolsa el saldo debitado
         Cuenta cuenta = cuentaRepository.findByNumeroCuentaWithLock(tx.getNumeroCuenta())
@@ -173,12 +215,17 @@ public class TransaccionHelperImpl implements TransaccionHelper {
         Transaccion tx = transaccionRepository.findById(transaccionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada con ID: " + transaccionId));
 
-        // REGLA FINANCIERA: NO SE REEMBOLSA EN TIMEOUT
+        if (tx.getEstatus() != EstadoTransaccion.PROCESANDO) {
+            log.warn("Transacción folio={} ya se encuentra en estatus {}, omitiendo transición a EN_CONCILIACION.", tx.getFolio(), tx.getEstatus());
+            return tx;
+        }
+
+        // REGLA FINANCIERA: NO SE REEMBOLSA EN TIMEOUT NI RESPUESTA AMBIGUA
         tx.setEstatus(EstadoTransaccion.EN_CONCILIACION);
         tx.setMotivoFallo(motivoTimeout);
 
         Transaccion actualizada = transaccionRepository.save(tx);
-        log.warn("Transacción folio={} retenida en estado EN_CONCILIACION por timeout externo. Saldo retenido.",
+        log.warn("Transacción folio={} retenida en estado EN_CONCILIACION por timeout o falla ambigua externa. Saldo retenido.",
                 actualizada.getFolio());
         return actualizada;
     }
@@ -186,7 +233,8 @@ public class TransaccionHelperImpl implements TransaccionHelper {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Transaccion conciliar(String folio, ResultadoConciliacion resultado, String numAutorizacion, String motivo) {
-        Transaccion tx = transaccionRepository.findByFolio(folio.trim())
+        // Bloqueo pesimista sobre la transacción para impedir doble conciliación/doble reembolso concurrente
+        Transaccion tx = transaccionRepository.findByFolioWithLock(folio.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Transacción no encontrada con folio: " + folio));
 
         if (tx.getEstatus() != EstadoTransaccion.EN_CONCILIACION && tx.getEstatus() != EstadoTransaccion.PROCESANDO) {
@@ -214,6 +262,32 @@ public class TransaccionHelperImpl implements TransaccionHelper {
                     tx.getFolio(), tx.getMonto(), DataMaskingUtils.maskNumeroCuenta(cuenta.getNumeroCuenta()));
         }
 
+        return transaccionRepository.save(tx);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Transaccion registrarEnvioTicket(Long transaccionId, String leyendaFallback, String correoDestino, boolean enviado) {
+        if (transaccionId == null) {
+            return null;
+        }
+        Optional<Transaccion> opt = transaccionRepository.findById(transaccionId);
+        if (opt.isEmpty()) {
+            return null;
+        }
+        Transaccion tx = opt.get();
+        if ((tx.getLeyendaProducto() == null || tx.getLeyendaProducto().isBlank())
+                && leyendaFallback != null && !leyendaFallback.isBlank()) {
+            tx.setLeyendaProducto(leyendaFallback.trim());
+        }
+        if ((tx.getCorreoTicket() == null || tx.getCorreoTicket().isBlank())
+                && correoDestino != null && !correoDestino.isBlank()) {
+            tx.setCorreoTicket(correoDestino.trim());
+        }
+        if (enviado) {
+            tx.setTicketEnviadoCorreo(Boolean.TRUE);
+            tx.setFechaEnvioTicket(LocalDateTime.now());
+        }
         return transaccionRepository.save(tx);
     }
 

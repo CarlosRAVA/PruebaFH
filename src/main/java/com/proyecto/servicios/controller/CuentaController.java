@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,6 +27,7 @@ public class CuentaController {
     private CuentaService cuentaService;
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Crear nueva cuenta para un cliente activo")
     public ResponseEntity<ApiResponse<CuentaResponse>> crearCuenta(@Valid @RequestBody CuentaRequest request) {
         CuentaResponse nuevaCuenta = cuentaService.crearCuenta(request);
@@ -47,6 +49,7 @@ public class CuentaController {
     }
 
     @PatchMapping("/estatus")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Actualizar estatus de una cuenta")
     public ResponseEntity<ApiResponse<CuentaResponse>> actualizarEstatus(@Valid @RequestBody CuentaEstatusUpdateRequest request) {
         CuentaResponse cuentaActualizada = cuentaService.actualizarEstatus(request);

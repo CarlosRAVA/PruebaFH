@@ -41,7 +41,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -74,10 +73,10 @@ class RubricaCumplimientoTest {
 
     private static final String PAQUETE_BASE = "com.proyecto.servicios";
 
-    private static final Class<? extends Annotation>[] ANOTACIONES_MAPEO = new Class[]{
+    private static final List<Class<? extends Annotation>> ANOTACIONES_MAPEO = List.of(
             RequestMapping.class, GetMapping.class, PostMapping.class,
             PutMapping.class, PatchMapping.class, DeleteMapping.class
-    };
+    );
 
     // ---------------------------------------------------------------------
     // Utilidades de escaneo

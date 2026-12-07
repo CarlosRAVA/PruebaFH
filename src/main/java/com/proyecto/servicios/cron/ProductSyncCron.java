@@ -18,6 +18,10 @@ public class ProductSyncCron {
     @Scheduled(cron = "0 0 6 * * *")
     public void syncDailyAt6Am() {
         log.info("Ejecutando cron de sincronización de productos a Mongo a las 06:00 AM");
-        productService.syncProductsToMongo();
+        try {
+            productService.syncProductsToMongo();
+        } catch (Exception e) {
+            log.warn("Sincronización diaria a Mongo omitida: {}", e.getMessage());
+        }
     }
 }

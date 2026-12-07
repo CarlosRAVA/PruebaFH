@@ -34,6 +34,19 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error(ex.getMessage()), HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler(ActiveSessionConflictException.class)
+    public ResponseEntity<ApiResponse<Object>> handleActiveSessionConflictException(ActiveSessionConflictException ex) {
+        log.warn("Conflicto por sesión activa previa: {}", ex.getMessage());
+        return new ResponseEntity<>(
+                ApiResponse.<Object>builder()
+                        .success(false)
+                        .message(ex.getMessage())
+                        .data(ex.getData())
+                        .build(),
+                HttpStatus.CONFLICT
+        );
+    }
+
     @ExceptionHandler(ValidationException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidationException(ValidationException ex) {
         log.warn("Error de validación de negocio: {}", ex.getMessage());
@@ -63,9 +76,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<ApiResponse<Void>> handleBadCredentialsException(BadCredentialsException ex) {
-        log.warn("Credenciales inválidas proporcionadas");
+        log.warn("Credenciales inválidas proporcionadas: {}", ex.getMessage());
+        String mensaje = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Credenciales de autenticación inválidas.";
         return new ResponseEntity<>(
-                ApiResponse.error("Credenciales de autenticación inválidas."),
+                ApiResponse.error(mensaje),
                 HttpStatus.UNAUTHORIZED
         );
     }
@@ -153,7 +169,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(Exception ex) {
         log.error("Excepción inesperada capturada por el manejador global: ", ex);
-        // Protección de seguridad: No devolver trazas técnicas, consultas SQL ni detalles internos al cliente.
         return new ResponseEntity<>(
                 ApiResponse.error("Ha ocurrido un error interno al procesar su solicitud. Por favor contacte al administrador."),
                 HttpStatus.INTERNAL_SERVER_ERROR

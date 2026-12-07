@@ -1,6 +1,8 @@
 package com.proyecto.servicios.controller;
 
 import com.proyecto.servicios.model.common.ApiResponse;
+import com.proyecto.servicios.model.sf.HistorialComprasRequest;
+import com.proyecto.servicios.model.sf.HistorialPaginadoResponse;
 import com.proyecto.servicios.model.sf.TransaccionConciliarRequest;
 import com.proyecto.servicios.model.sf.TransaccionConsultaRequest;
 import com.proyecto.servicios.model.sf.TransaccionRequest;
@@ -17,18 +19,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Controlador REST para el procesamiento de transacciones financieras externas (Gestopago sendTx.do).
- *
- * Cumplimiento arquitectonico:
- * - Sin uso de @PathVariable ni @RequestParam (toda entrada mediante @RequestBody validada con @Valid).
- * - Respuestas uniformes mediante ApiResponse.
- * - Sin bloques de captura local de errores: manejo centralizado mediante @RestControllerAdvice.
- * - Cero entidades JPA expuestas.
- */
 @RestController
 @RequestMapping("/transacciones")
-@Tag(name = "Transacciones Gestopago", description = "Endpoints seguros para procesamiento, consulta y conciliacion de operaciones de pago")
+@Tag(name = "Transacciones Gestopago", description = "Endpoints seguros para procesamiento, consulta, historial y conciliacion de operaciones de pago")
 public class TransaccionController {
 
     @Autowired
@@ -52,6 +45,15 @@ public class TransaccionController {
         return ResponseEntity.ok(ApiResponse.success(response, "Detalle de transaccion obtenido exitosamente."));
     }
 
+    @PostMapping("/historial")
+    @Operation(summary = "Consultar historial paginado de operaciones del usuario autenticado",
+            description = "Retorna cronologicamente las transacciones aprobadas, rechazadas y en conciliacion asociadas al usuario autenticado")
+    public ResponseEntity<ApiResponse<HistorialPaginadoResponse>> consultarHistorial(
+            @Valid @RequestBody(required = false) HistorialComprasRequest request) {
+        HistorialPaginadoResponse response = transaccionService.consultarHistorial(request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Historial de compras obtenido exitosamente."));
+    }
+
     @PostMapping("/conciliar")
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Conciliar transaccion en timeout",
@@ -60,5 +62,14 @@ public class TransaccionController {
             @Valid @RequestBody TransaccionConciliarRequest request) {
         TransaccionResponse response = transaccionService.conciliarTransaccion(request);
         return ResponseEntity.ok(ApiResponse.success(response, "Transaccion conciliada exitosamente."));
+    }
+
+    @PostMapping("/ticket/reenviar")
+    @Operation(summary = "Reenviar ticket digital al correo del usuario",
+            description = "Genera nuevamente el ticket HTML con la leyenda completa del producto y lo envia al correo del cliente")
+    public ResponseEntity<ApiResponse<TransaccionResponse>> reenviarTicket(
+            @Valid @RequestBody TransaccionConsultaRequest request) {
+        TransaccionResponse response = transaccionService.reenviarTicket(request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Ticket digital procesado para envio por correo."));
     }
 }

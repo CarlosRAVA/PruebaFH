@@ -3,6 +3,7 @@ package com.proyecto.servicios.service.sf.Impl;
 import com.proyecto.servicios.entity.sf.Cliente;
 import com.proyecto.servicios.entity.sf.Cuenta;
 import com.proyecto.servicios.exceptions.ResourceNotFoundException;
+import com.proyecto.servicios.exceptions.UnauthorizedAccessException;
 import com.proyecto.servicios.exceptions.ValidationException;
 import com.proyecto.servicios.model.sf.CuentaEstatusUpdateRequest;
 import com.proyecto.servicios.model.sf.CuentaNumeroRequest;
@@ -14,11 +15,15 @@ import com.proyecto.servicios.repositorys.sf.CuentaRepository;
 import com.proyecto.servicios.repositorys.sf.CuentaSpecification;
 import com.proyecto.servicios.service.sf.CuentaService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -34,7 +39,31 @@ public class CuentaServiceImpl implements CuentaService {
     @Override
     @Transactional(readOnly = true)
     public List<CuentaResponse> buscarCuentas(CuentaSearchRequest request) {
-        return cuentaRepository.findAll(CuentaSpecification.conFiltros(request))
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean esAdmin = esAdmin(auth);
+        String correoAutenticado = obtenerCorreoAutenticado(auth);
+
+        if (!esAdmin && correoAutenticado == null) {
+            throw new UnauthorizedAccessException("Debe iniciar sesión para consultar cuentas.");
+        }
+
+        if (!esAdmin && request != null && request.getClienteId() != null) {
+            Cliente clienteObjetivo = clienteRepository.findById(request.getClienteId()).orElse(null);
+            if (clienteObjetivo != null && clienteObjetivo.getCorreoElectronico() != null
+                    && !clienteObjetivo.getCorreoElectronico().trim().equalsIgnoreCase(correoAutenticado)) {
+                throw new UnauthorizedAccessException("No tiene autorización para consultar cuentas de otro cliente.");
+            }
+        }
+
+        Specification<Cuenta> spec = CuentaSpecification.conFiltros(request);
+        if (!esAdmin) {
+            String correoLower = correoAutenticado.toLowerCase(Locale.ROOT);
+            Specification<Cuenta> soloPropias = (root, query, cb) ->
+                    cb.equal(cb.lower(root.get("cliente").get("correoElectronico")), correoLower);
+            spec = spec.and(soloPropias);
+        }
+
+        return cuentaRepository.findAll(spec)
                 .stream().map(CuentaResponse::new).collect(Collectors.toList());
     }
 
@@ -49,6 +78,8 @@ public class CuentaServiceImpl implements CuentaService {
     public CuentaResponse consultarPorNumero(String numeroCuenta) {
         Cuenta cuenta = cuentaRepository.findByNumeroCuenta(numeroCuenta)
                 .orElseThrow(() -> new ResourceNotFoundException("Cuenta no encontrada con número: " + numeroCuenta));
+
+        validarPropiedadCuenta(cuenta);
         return new CuentaResponse(cuenta);
     }
 
@@ -59,6 +90,7 @@ public class CuentaServiceImpl implements CuentaService {
         if (cuentas.isEmpty()) {
             throw new ResourceNotFoundException("No se encontraron cuentas para el cliente con ID: " + clienteId);
         }
+        cuentas.forEach(this::validarPropiedadCuenta);
         return cuentas.stream().map(CuentaResponse::new).collect(Collectors.toList());
     }
 
@@ -102,8 +134,35 @@ public class CuentaServiceImpl implements CuentaService {
     public CuentaResponse actualizarEstatus(String numeroCuenta, String estatus) {
         Cuenta cuenta = cuentaRepository.findByNumeroCuenta(numeroCuenta)
                 .orElseThrow(() -> new ResourceNotFoundException("Cuenta no encontrada con número: " + numeroCuenta));
-        
+
         cuenta.setEstatus(estatus.toUpperCase());
         return new CuentaResponse(cuentaRepository.save(cuenta));
+    }
+
+    private void validarPropiedadCuenta(Cuenta cuenta) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (esAdmin(auth)) {
+            return;
+        }
+        String correoAutenticado = obtenerCorreoAutenticado(auth);
+        if (correoAutenticado == null) {
+            throw new UnauthorizedAccessException("Debe iniciar sesión para consultar esta cuenta.");
+        }
+        if (cuenta.getCliente() == null || cuenta.getCliente().getCorreoElectronico() == null
+                || !cuenta.getCliente().getCorreoElectronico().trim().equalsIgnoreCase(correoAutenticado)) {
+            throw new UnauthorizedAccessException("No tiene autorización para consultar información de esta cuenta.");
+        }
+    }
+
+    private boolean esAdmin(Authentication auth) {
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    }
+
+    private String obtenerCorreoAutenticado(Authentication auth) {
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || auth.getName().isBlank()) {
+            return null;
+        }
+        return auth.getName().trim();
     }
 }

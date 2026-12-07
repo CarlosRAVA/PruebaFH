@@ -7,8 +7,7 @@ import com.proyecto.servicios.model.gestopago.GestoPagoTxResult;
 import com.proyecto.servicios.model.gestopago.GestoPagoTxXmlResponse;
 import com.proyecto.servicios.service.GestoPagoTokenService;
 import com.proyecto.servicios.util.DataMaskingUtils;
-import jakarta.xml.bind.JAXBContext;
-import jakarta.xml.bind.Unmarshaller;
+import com.proyecto.servicios.util.XmlSecurityUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,17 +21,12 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
-import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Implementación segura del cliente HTTP para la integración con Gestopago sendTx.do:
- * POST https://gestopago.portalventas.net/sistema/service/sendTx.do
- */
 @Component
 @Slf4j
 public class GestoPagoTxClientImpl implements GestoPagoTxClient {
@@ -83,7 +77,7 @@ public class GestoPagoTxClientImpl implements GestoPagoTxClient {
             return ejecutarLlamadaSendTx(idServicio, idProducto, monto, referencia, folio, token);
         } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden e) {
             log.warn("Token de Gestopago expirado o denegado (HTTP {}). Intentando renovación automática y reintento único...", e.getStatusCode());
-            tokenService.renovarToken();
+            tokenService.forzarRenovacionToken();
             String nuevoToken = resolverToken();
             try {
                 return ejecutarLlamadaSendTx(idServicio, idProducto, monto, referencia, folio, nuevoToken);
@@ -93,7 +87,7 @@ public class GestoPagoTxClientImpl implements GestoPagoTxClient {
                         "Tiempo de espera agotado al comunicar con Gestopago tras renovación de token. La transacción pasa a estado EN_CONCILIACION.");
             } catch (Exception ex) {
                 log.error("Falla persistente de autenticación con el proveedor externo Gestopago: {}", ex.getMessage());
-                throw new ExternalServiceException("Error de autenticación con el proveedor externo Gestopago.");
+                throw new ExternalServiceException("Error de autenticación o acceso denegado por el proveedor externo Gestopago.", false);
             }
         } catch (ResourceAccessException timeoutEx) {
             log.error("Timeout de conexión o lectura con Gestopago sendTx.do para folio={}", folio);
@@ -101,6 +95,12 @@ public class GestoPagoTxClientImpl implements GestoPagoTxClient {
                     "Tiempo de espera agotado al conectar con el servicio externo Gestopago. La transacción no se asume fallida y pasa a estado EN_CONCILIACION.");
         } catch (RestClientResponseException ex) {
             log.error("Respuesta no exitosa HTTP {} recibida de Gestopago para folio={}", ex.getStatusCode(), folio);
+            if (ex.getStatusCode().is4xxClientError()) {
+                throw new ExternalServiceException(
+                        "El proveedor externo Gestopago rechazó la solicitud (HTTP " + ex.getStatusCode().value() + ").",
+                        false
+                );
+            }
             throw new ExternalServiceException("Falla en respuesta del servicio externo (HTTP " + ex.getStatusCode() + ")");
         } catch (ExternalServiceTimeoutException timeoutEx) {
             throw timeoutEx;
@@ -137,33 +137,58 @@ public class GestoPagoTxClientImpl implements GestoPagoTxClient {
         }
     }
 
-    private GestoPagoTxResult parsearRespuesta(String xmlBody) {
+    GestoPagoTxResult parsearRespuesta(String xmlBody) {
+        GestoPagoTxXmlResponse xml = null;
         try {
-            JAXBContext context = JAXBContext.newInstance(GestoPagoTxXmlResponse.class);
-            Unmarshaller unmarshaller = context.createUnmarshaller();
-            GestoPagoTxXmlResponse xml = (GestoPagoTxXmlResponse) unmarshaller.unmarshal(new StringReader(xmlBody));
-
-            if (xml.isExitoso()) {
-                return GestoPagoTxResult.exitoso(xml.getNumAutorizacion(), xml.getCodigoMensaje(), xml.getMensaje());
-            } else {
-                return GestoPagoTxResult.fallido(xml.getCodigoMensaje(), xml.getMensaje());
-            }
+            xml = XmlSecurityUtils.unmarshalSecure(xmlBody, GestoPagoTxXmlResponse.class);
         } catch (Exception e) {
             log.warn("Falla al parsear XML con JAXB, aplicando extractor regex de respaldo: {}", e.getMessage());
-            String numAutorizacion = extraerCampo(xmlBody, "NUM_AUTORIZACION");
-            String codigoMensaje = extraerCampo(xmlBody, "CODIGO_MENSAJE");
-            String mensaje = extraerCampo(xmlBody, "MENSAJE");
-
-            boolean exitoso = numAutorizacion != null && !"-1".equals(numAutorizacion.trim())
-                    && ("00".equals(codigoMensaje) || "01".equals(codigoMensaje));
-
-            return GestoPagoTxResult.builder()
-                    .exitoso(exitoso)
-                    .numAutorizacion(numAutorizacion)
-                    .codigoMensaje(codigoMensaje)
-                    .mensaje(mensaje != null ? mensaje : "Respuesta procesada")
-                    .build();
         }
+
+        if (xml != null && ((xml.getNumAutorizacion() != null && !xml.getNumAutorizacion().isBlank())
+                || (xml.getCodigoMensaje() != null && !xml.getCodigoMensaje().isBlank()))) {
+            if (xml.isExitoso()) {
+                return GestoPagoTxResult.exitoso(xml.getNumAutorizacion(), xml.getCodigoMensaje(), xml.getMensaje());
+            }
+            return GestoPagoTxResult.fallido(xml.getCodigoMensaje(), xml.getMensaje());
+        }
+
+        String numAutorizacion = extraerCampo(xmlBody, "NUM_AUTORIZACION");
+        String codigoMensaje = extraerCampo(xmlBody, "CODIGO_MENSAJE");
+        if (codigoMensaje == null || codigoMensaje.isBlank()) {
+            codigoMensaje = extraerCampo(xmlBody, "CODIGO");
+        }
+        String texto = extraerCampo(xmlBody, "TEXTO");
+        String mensaje = (texto != null && !texto.isBlank()) ? texto : extraerCampo(xmlBody, "MENSAJE");
+        if (mensaje != null) {
+            mensaje = mensaje.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+            if (mensaje.isEmpty()) {
+                mensaje = null;
+            }
+        }
+
+        // Si la respuesta ni siquiera contiene etiquetas válidas de GestoPago (ej. HTML de proxy o respuesta truncada),
+        // NO asumimos rechazo definitivo ni reembolsamos automáticamente: pasa a conciliación.
+        if ((numAutorizacion == null || numAutorizacion.isBlank())
+                && (codigoMensaje == null || codigoMensaje.isBlank())) {
+            log.error("Respuesta ambigua o malformada recibida de Gestopago; se requiere conciliación manual.");
+            throw new ExternalServiceException(
+                    "Se recibió una respuesta ambigua o incompleta del proveedor Gestopago. La operación pasa a verificación.",
+                    true
+            );
+        }
+
+        boolean exitoso = numAutorizacion != null
+                && !numAutorizacion.isBlank()
+                && !"-1".equals(numAutorizacion.trim())
+                && ("00".equals(codigoMensaje) || "01".equals(codigoMensaje));
+
+        return GestoPagoTxResult.builder()
+                .exitoso(exitoso)
+                .numAutorizacion(numAutorizacion)
+                .codigoMensaje(codigoMensaje)
+                .mensaje(mensaje != null ? mensaje : "Respuesta procesada")
+                .build();
     }
 
     private String extraerCampo(String xml, String tag) {
@@ -182,10 +207,13 @@ public class GestoPagoTxClientImpl implements GestoPagoTxClient {
         return tokenService.obtenerTokenActivo(idDistribuidor, codigoDispositivo)
                 .map(GestoPagoToken::getToken)
                 .orElseGet(() -> {
-                    tokenService.renovarToken();
+                    tokenService.forzarRenovacionToken();
                     return tokenService.obtenerTokenActivo(idDistribuidor, codigoDispositivo)
                             .map(GestoPagoToken::getToken)
-                            .orElseThrow(() -> new ExternalServiceException("No se encontró token activo de Gestopago en el sistema"));
+                            .orElseThrow(() -> new ExternalServiceException(
+                                    "No se encontró token activo de Gestopago antes de enviar la operación.",
+                                    false
+                            ));
                 });
     }
 }

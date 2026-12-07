@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -33,6 +34,7 @@ public class ClienteController {
     }
 
     @PostMapping("/buscar")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Único endpoint de búsqueda dinámica de clientes por criterios (nombre, correo electrónico, etc.)")
     public ResponseEntity<ApiResponse<List<ClienteResponse>>> buscarClientes(@Valid @RequestBody(required = false) ClienteSearchRequest request) {
         List<ClienteResponse> clientes = clienteService.buscarClientes(request);

@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: gestopago-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRATION
+        value: "3600000"
+      - key: CORS_ALLOWED_ORIGINS
+        value: http://localhost:5173,http://127.0.0.1:5173
+      - key: GESTOPAGO_AUTH_URL
+        value: https://gestopago.portalventas.net
+      - key: GESTOPAGO_SENDTX_URL
+        value: https://gestopago.portalventas.net/sistema/service/sendTx.do
+      - key: GESTOPAGO_ID_DISTRIBUIDOR
+        value: "83"
+      - key: GESTOPAGO_CODIGO_DISPOSITIVO
+        value: GPS83-TPV-17
+      - key: GESTOPAGO_PASSWORD
+        sync: false
+      - key: GESTOPAGO_TOKEN
+        sync: false
+      - key: MAIL_HOST
+        value: smtp.gmail.com
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: MAIL_WEBHOOK_URL
+        sync: false
+      - key: APP_MAIL_STRICT
+        value: "true"

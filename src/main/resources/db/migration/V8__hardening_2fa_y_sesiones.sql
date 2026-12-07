@@ -1,0 +1,2 @@
+ALTER TABLE codigos_2fa
+    ADD COLUMN IF NOT EXISTS forzar_cierre_sesion_previa BOOLEAN NOT NULL DEFAULT FALSE;

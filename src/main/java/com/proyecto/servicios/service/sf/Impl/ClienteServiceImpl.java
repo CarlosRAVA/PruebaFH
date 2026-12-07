@@ -3,9 +3,11 @@ package com.proyecto.servicios.service.sf.Impl;
 import com.proyecto.servicios.entity.sf.Cliente;
 import com.proyecto.servicios.entity.sf.Cuenta;
 import com.proyecto.servicios.entity.sf.Domicilio;
+import com.proyecto.servicios.entity.sf.SesionUsuario;
 import com.proyecto.servicios.entity.sf.Usuario;
 import com.proyecto.servicios.exceptions.DuplicateResourceException;
 import com.proyecto.servicios.exceptions.ResourceNotFoundException;
+import com.proyecto.servicios.exceptions.UnauthorizedAccessException;
 import com.proyecto.servicios.exceptions.ValidationException;
 import com.proyecto.servicios.model.sf.ClienteEmailRequest;
 import com.proyecto.servicios.model.sf.ClienteRequest;
@@ -21,15 +23,19 @@ import com.proyecto.servicios.repositorys.sf.CatEstadoRepository;
 import com.proyecto.servicios.repositorys.sf.CatCodigoPostalRepository;
 import com.proyecto.servicios.repositorys.sf.ClienteRepository;
 import com.proyecto.servicios.repositorys.sf.CuentaRepository;
+import com.proyecto.servicios.repositorys.sf.SesionUsuarioRepository;
 import com.proyecto.servicios.repositorys.sf.UsuarioRepository;
 import com.proyecto.servicios.service.sf.ClienteService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.Period;
 import java.util.List;
 import java.util.UUID;
@@ -59,17 +65,22 @@ public class ClienteServiceImpl implements ClienteService {
     @Autowired
     private CatCodigoPostalRepository catCodigoPostalRepository;
 
+    @Autowired(required = false)
+    private SesionUsuarioRepository sesionUsuarioRepository;
+
     @Override
     @Transactional
     public ClienteResponse registrarCliente(ClienteRequest request) {
         validarEdad(request.getFechaNacimiento());
+        String correoNormalizado = request.getCorreoElectronico().trim().toLowerCase();
         if (clienteRepository.findByCurp(request.getCurp()).isPresent()) {
             throw new DuplicateResourceException("La CURP ya está registrada.");
         }
         if (clienteRepository.findByRfc(request.getRfc()).isPresent()) {
             throw new DuplicateResourceException("El RFC ya está registrado.");
         }
-        if (clienteRepository.findByCorreoElectronico(request.getCorreoElectronico()).isPresent()) {
+        if (clienteRepository.findByCorreoElectronico(correoNormalizado).isPresent()
+                || usuarioRepository.findByCorreo(correoNormalizado).isPresent()) {
             throw new DuplicateResourceException("El correo electrónico ya está registrado.");
         }
 
@@ -86,7 +97,7 @@ public class ClienteServiceImpl implements ClienteService {
                 .orElseThrow(() -> new ResourceNotFoundException("País no encontrado con id: " + request.getPaisNacionalidadId()));
         cliente.setPaisNacionalidad(pais);
         cliente.setEstadoCivil(request.getEstadoCivil());
-        cliente.setCorreoElectronico(request.getCorreoElectronico());
+        cliente.setCorreoElectronico(correoNormalizado);
         cliente.setTelefonoMovil(request.getTelefonoMovil());
         cliente.setTelefonoAlternativo(request.getTelefonoAlternativo());
         cliente.setOcupacion(request.getOcupacion());
@@ -126,9 +137,11 @@ public class ClienteServiceImpl implements ClienteService {
 
         Usuario usuario = new Usuario();
         usuario.setCliente(savedCliente);
-        usuario.setCorreo(savedCliente.getCorreoElectronico());
+        usuario.setCorreo(correoNormalizado);
         usuario.setPassword(passwordEncoder.encode(request.getPassword()));
+        usuario.setRol("ROLE_USER");
         usuario.setActivo(true);
+        usuario.setDobleFactorHabilitado(true);
         usuarioRepository.save(usuario);
 
         return new ClienteResponse(savedCliente);
@@ -242,6 +255,7 @@ public class ClienteServiceImpl implements ClienteService {
         if (cliente == null) {
             throw new ResourceNotFoundException("Cliente no encontrado con el correo: " + request.getCorreoElectronico());
         }
+        validarPropiedadCliente(cliente);
         return aplicarActualizacion(cliente, request);
     }
 
@@ -250,6 +264,7 @@ public class ClienteServiceImpl implements ClienteService {
     public void bajaLogica(ClienteEmailRequest request) {
         Cliente cliente = clienteRepository.findByCorreoElectronico(request.getCorreoElectronico().trim().toLowerCase())
                 .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado con el correo: " + request.getCorreoElectronico()));
+        validarPropiedadCliente(cliente);
         bajaLogica(cliente.getId());
     }
 
@@ -258,13 +273,26 @@ public class ClienteServiceImpl implements ClienteService {
     public void bajaLogica(Long id) {
         Cliente cliente = clienteRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Cliente no encontrado con id: " + id));
+        validarPropiedadCliente(cliente);
         cliente.setActivo(false);
         clienteRepository.save(cliente);
 
-        // Desactivar usuario
+        // Desactivar usuario y revocar sesiones activas inmediatamente
         usuarioRepository.findByCorreo(cliente.getCorreoElectronico()).ifPresent(usuario -> {
             usuario.setActivo(false);
             usuarioRepository.save(usuario);
+            if (sesionUsuarioRepository != null) {
+                List<SesionUsuario> activas = sesionUsuarioRepository.findByUsuarioIdAndActivaTrue(usuario.getId());
+                if (activas != null) {
+                    LocalDateTime ahora = LocalDateTime.now();
+                    for (SesionUsuario s : activas) {
+                        s.setActiva(false);
+                        s.setFechaCierre(ahora);
+                        s.setMotivoCierre("BAJA_LOGICA_CLIENTE");
+                        sesionUsuarioRepository.save(s);
+                    }
+                }
+            }
         });
 
         // Desactivar cuentas asociadas
@@ -272,6 +300,21 @@ public class ClienteServiceImpl implements ClienteService {
         for (Cuenta cuenta : cuentas) {
             cuenta.setEstatus("INACTIVA");
             cuentaRepository.save(cuenta);
+        }
+    }
+
+    private void validarPropiedadCliente(Cliente cliente) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || auth.getName().isBlank()) {
+            throw new UnauthorizedAccessException("Debe iniciar sesión para modificar los datos del cliente.");
+        }
+        boolean esAdmin = auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (esAdmin) {
+            return;
+        }
+        if (cliente.getCorreoElectronico() == null
+                || !cliente.getCorreoElectronico().trim().equalsIgnoreCase(auth.getName().trim())) {
+            throw new UnauthorizedAccessException("No tiene autorización para modificar o dar de baja a otro cliente.");
         }
     }
 
