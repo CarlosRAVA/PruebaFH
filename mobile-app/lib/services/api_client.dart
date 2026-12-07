@@ -41,7 +41,7 @@ class GestoPagoApiClient {
     String method = 'GET',
     Map<String, dynamic>? body,
     bool auth = true,
-    Duration timeout = const Duration(seconds: 15),
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}$path');
     final headers = <String, String>{

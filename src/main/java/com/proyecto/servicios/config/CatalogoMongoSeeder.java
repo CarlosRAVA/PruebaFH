@@ -2,8 +2,10 @@ package com.proyecto.servicios.config;
 
 import com.proyecto.servicios.entity.mongo.CatProductMongo;
 import com.proyecto.servicios.repositorys.mongo.CatProductMongoRepository;
+import com.proyecto.servicios.service.Impl.ProductServiceImpl;
 import com.proyecto.servicios.util.GestoPagoCsvCatalogLoader;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -12,16 +14,24 @@ import java.util.List;
 
 /**
  * Inicializa automáticamente la colección {@code cat_products} en MongoDB
- * desde {@code classpath:data/gestopago_catalogo.csv} cuando está vacía.
+ * desde {@code classpath:data/gestopago_catalogo.csv} cuando está vacía
+ * y precalienta el caché en memoria del catálogo para respuestas instantáneas.
  */
 @Component
 @Slf4j
 public class CatalogoMongoSeeder implements ApplicationRunner {
 
     private final CatProductMongoRepository mongoRepository;
+    private final ProductServiceImpl productService;
 
     public CatalogoMongoSeeder(CatProductMongoRepository mongoRepository) {
+        this(mongoRepository, null);
+    }
+
+    @Autowired
+    public CatalogoMongoSeeder(CatProductMongoRepository mongoRepository, ProductServiceImpl productService) {
         this.mongoRepository = mongoRepository;
+        this.productService = productService;
     }
 
     @Override
@@ -39,6 +49,10 @@ public class CatalogoMongoSeeder implements ApplicationRunner {
             }
         } catch (Exception e) {
             log.warn("MongoDB no disponible al iniciar ({}); el catálogo operará desde el respaldo CSV de 903 productos.", e.getMessage());
+        }
+
+        if (productService != null) {
+            productService.precargarCatalogoInicial();
         }
     }
 }

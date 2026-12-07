@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../config/api_config.dart';
 import '../models/models.dart';
@@ -9,17 +10,21 @@ class AuthProvider extends ChangeNotifier {
   final GestoPagoApiClient api;
   final SessionStorage storage;
   final CartProvider cart;
+  final bool enableSessionHeartbeat;
 
   SessionInfo? _session;
   List<CuentaResponse> _cuentas = const [];
   PendingTxInfo? _pendingTx;
   bool _isInitializing = true;
   String? _sessionAlert;
+  Timer? _heartbeatTimer;
+  bool _checkingSession = false;
 
   AuthProvider({
     required this.api,
     required this.storage,
     required this.cart,
+    this.enableSessionHeartbeat = false,
   }) {
     api.onUnauthorized = (msg) {
       _handleForcedLogout(msg);
@@ -69,6 +74,7 @@ class AuthProvider extends ChangeNotifier {
       await api.sesionActual();
       _session = savedSession;
       await refreshCuentas();
+      _startSessionHeartbeat();
     } catch (_) {
       await _clearLocalState('Tu sesión previa ya no es válida en el servidor.');
     } finally {
@@ -101,6 +107,7 @@ class AuthProvider extends ChangeNotifier {
     _session = info;
     _sessionAlert = null;
     await refreshCuentas();
+    _startSessionHeartbeat();
     notifyListeners();
   }
 
@@ -152,12 +159,36 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> checkSessionAlive() async {
+    if (!isAuthenticated || _checkingSession) return;
+    _checkingSession = true;
+    try {
+      await api.sesionActual();
+    } catch (_) {
+      // Si el servidor responde 401 (sesión cerrada en otro dispositivo),
+      // GestoPagoApiClient invoca onUnauthorized -> _handleForcedLogout automáticamente.
+    } finally {
+      _checkingSession = false;
+    }
+  }
+
+  void _startSessionHeartbeat() {
+    _heartbeatTimer?.cancel();
+    if (!enableSessionHeartbeat) return;
+    _heartbeatTimer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => checkSessionAlive(),
+    );
+  }
+
   Future<void> _handleForcedLogout(String message) async {
     await _clearLocalState(message);
     notifyListeners();
   }
 
   Future<void> _clearLocalState(String? alertMessage) async {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     api.setToken(null);
     await storage.clearAuthData();
     cart.clearCart();
@@ -167,5 +198,12 @@ class AuthProvider extends ChangeNotifier {
     if (alertMessage != null) {
       _sessionAlert = alertMessage;
     }
+  }
+
+  @override
+  void dispose() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    super.dispose();
   }
 }

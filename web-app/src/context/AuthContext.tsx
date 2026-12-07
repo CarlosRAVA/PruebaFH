@@ -122,6 +122,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [clearLocalAuth, loadCuentas]);
 
+  useEffect(() => {
+    if (isInitializing || !session || !getStoredToken()) {
+      return;
+    }
+
+    let checking = false;
+    const checkSessionAlive = async () => {
+      if (checking || !getStoredToken()) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      checking = true;
+      try {
+        await authApi.sesionActual();
+      } catch {
+        // Si el servidor responde 401 (sesión cerrada en otro dispositivo), api.ts dispara 'gestopago:unauthorized'
+        // y clearLocalAuth redirige automáticamente al Login sin recargar la página.
+      } finally {
+        checking = false;
+      }
+    };
+
+    const intervalId = window.setInterval(checkSessionAlive, 4000);
+    const handleFocus = () => {
+      void checkSessionAlive();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkSessionAlive();
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isInitializing, session]);
+
   const establishSession = useCallback(async (authResponse: AuthResponse) => {
     if (!authResponse.token || !authResponse.sessionId || !authResponse.correo) {
       throw new Error('La respuesta de autenticación no contiene una sesión válida.');

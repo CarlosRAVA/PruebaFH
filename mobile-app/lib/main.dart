@@ -14,40 +14,89 @@ void main() {
   runApp(const GestoPagoApp());
 }
 
-class GestoPagoApp extends StatelessWidget {
+class GestoPagoApp extends StatefulWidget {
   final GestoPagoApiClient? apiClient;
   final SessionStorage? sessionStorage;
+  final bool? enableSessionHeartbeat;
 
   const GestoPagoApp({
     super.key,
     this.apiClient,
     this.sessionStorage,
+    this.enableSessionHeartbeat,
   });
 
   @override
+  State<GestoPagoApp> createState() => _GestoPagoAppState();
+}
+
+class _GestoPagoAppState extends State<GestoPagoApp>
+    with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  late final SessionStorage _storage;
+  late final GestoPagoApiClient _api;
+  AuthProvider? _authProvider;
+  bool _wasAuthenticated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _storage = widget.sessionStorage ?? FlutterSecureSessionStorage();
+    _api = widget.apiClient ?? GestoPagoApiClient();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _authProvider?.checkSessionAlive();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final storage = sessionStorage ?? FlutterSecureSessionStorage();
-    final api = apiClient ?? GestoPagoApiClient();
+    final heartbeatEnabled =
+        widget.enableSessionHeartbeat ?? (widget.apiClient == null);
 
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<ThemeProvider>(
-          create: (_) => ThemeProvider(storage)..load(),
+          create: (_) => ThemeProvider(_storage)..load(),
         ),
         ChangeNotifierProvider<CartProvider>(
           create: (_) => CartProvider(),
         ),
         ChangeNotifierProvider<AuthProvider>(
-          create: (ctx) => AuthProvider(
-            api: api,
-            storage: storage,
-            cart: ctx.read<CartProvider>(),
-          )..initialize(),
+          create: (ctx) {
+            final provider = AuthProvider(
+              api: _api,
+              storage: _storage,
+              cart: ctx.read<CartProvider>(),
+              enableSessionHeartbeat: heartbeatEnabled,
+            )..initialize();
+            _authProvider = provider;
+            return provider;
+          },
         ),
       ],
       child: Consumer2<ThemeProvider, AuthProvider>(
         builder: (_, theme, auth, _) {
+          final nowAuth = auth.isAuthenticated;
+          if (_wasAuthenticated && !nowAuth) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+            });
+          }
+          _wasAuthenticated = nowAuth;
+
           return MaterialApp(
+            navigatorKey: _navigatorKey,
             title: 'GestoPago Digital',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light(),
@@ -55,7 +104,7 @@ class GestoPagoApp extends StatelessWidget {
             themeMode: theme.mode,
             home: auth.isInitializing
                 ? const _SplashScreen()
-                : auth.isAuthenticated
+                : nowAuth
                     ? const HomeShell()
                     : const LoginScreen(),
           );

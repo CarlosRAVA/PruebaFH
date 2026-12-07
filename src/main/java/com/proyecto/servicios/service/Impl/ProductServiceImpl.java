@@ -23,6 +23,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -30,13 +31,15 @@ import java.util.stream.Collectors;
 public class ProductServiceImpl implements ProductService {
 
     private static final long CACHE_TTL_MILLIS = 1_800_000L;
-    private static final long FALLBACK_CACHE_TTL_MILLIS = 30_000L;
+    private static final long FALLBACK_CACHE_TTL_MILLIS = 1_800_000L;
+    private static final long MONGO_RETRY_COOLDOWN_MILLIS = 300_000L;
 
     private final GestoPagoProductClient client;
     private final CatProductMongoRepository mongoRepository;
     private final Object cacheLock = new Object();
     private volatile List<CatProductXmlDto.ProductXmlItem> cachedXmlProducts;
     private volatile long cacheExpirationTime = 0L;
+    private volatile long mongoUnavailableUntil = 0L;
 
     public ProductServiceImpl(GestoPagoProductClient client, CatProductMongoRepository mongoRepository) {
         this.client = client;
@@ -191,12 +194,38 @@ public class ProductServiceImpl implements ProductService {
         }
     }
 
+    public void precargarCatalogoInicial() {
+        synchronized (cacheLock) {
+            if (cachedXmlProducts == null || cachedXmlProducts.isEmpty()) {
+                List<CatProductXmlDto.ProductXmlItem> desdeMongo = leerCatalogoDesdeMongo();
+                if (!desdeMongo.isEmpty()) {
+                    cachedXmlProducts = List.copyOf(desdeMongo);
+                    cacheExpirationTime = System.currentTimeMillis() + CACHE_TTL_MILLIS;
+                    log.info("Catálogo inicial precargado en memoria desde MongoDB ({} productos).", cachedXmlProducts.size());
+                } else {
+                    List<CatProductXmlDto.ProductXmlItem> respaldo = List.copyOf(obtenerCatalogoRespaldo());
+                    cachedXmlProducts = respaldo;
+                    cacheExpirationTime = System.currentTimeMillis() + FALLBACK_CACHE_TTL_MILLIS;
+                    log.info("Catálogo inicial precargado en memoria desde CSV oficial ({} productos).", respaldo.size());
+                }
+            }
+        }
+        CompletableFuture.runAsync(() -> {
+            try {
+                syncProductsToMongo();
+            } catch (Exception e) {
+                log.info("Sincronización inicial en segundo plano con GestoPago omitida ({}); operando con catálogo precargado.", e.getMessage());
+            }
+        });
+    }
+
     private List<CatProductXmlDto.ProductXmlItem> leerCatalogoDesdeMongo() {
-        if (mongoRepository == null) {
+        if (mongoRepository == null || System.currentTimeMillis() < mongoUnavailableUntil) {
             return List.of();
         }
         try {
             List<CatProductMongo> docs = mongoRepository.findAll();
+            mongoUnavailableUntil = 0L;
             if (docs == null || docs.isEmpty()) {
                 return List.of();
             }
@@ -221,13 +250,15 @@ public class ProductServiceImpl implements ProductService {
             }
             return items;
         } catch (Exception e) {
-            log.warn("MongoDB no disponible al leer catálogo ({}); continuando con GestoPago/respaldo.", e.getMessage());
+            mongoUnavailableUntil = System.currentTimeMillis() + MONGO_RETRY_COOLDOWN_MILLIS;
+            log.warn("MongoDB no disponible al leer catálogo ({}); enfriamiento de 5 min activado y continuando con GestoPago/respaldo.", e.getMessage());
             return List.of();
         }
     }
 
     private void guardarCatalogoEnMongo(List<CatProductXmlDto.ProductXmlItem> items) {
-        if (mongoRepository == null || items == null || items.isEmpty()) {
+        if (mongoRepository == null || items == null || items.isEmpty()
+                || System.currentTimeMillis() < mongoUnavailableUntil) {
             return;
         }
         try {
@@ -252,9 +283,11 @@ public class ProductServiceImpl implements ProductService {
             }
             mongoRepository.deleteAll();
             mongoRepository.saveAll(mongoList);
+            mongoUnavailableUntil = 0L;
             log.info("Catálogo persistido en MongoDB ({} productos).", mongoList.size());
         } catch (Exception e) {
-            log.warn("No se pudo persistir el catálogo en MongoDB ({}).", e.getMessage());
+            mongoUnavailableUntil = System.currentTimeMillis() + MONGO_RETRY_COOLDOWN_MILLIS;
+            log.warn("No se pudo persistir el catálogo en MongoDB ({}); enfriamiento de 5 min activado.", e.getMessage());
         }
     }
 

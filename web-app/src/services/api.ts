@@ -25,7 +25,7 @@ import {
 
 const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '');
 const TOKEN_STORAGE_KEY = 'gp_web_token';
-const REQUEST_TIMEOUT_MS = 12000;
+const REQUEST_TIMEOUT_MS = 25000;
 
 export class ApiError extends Error {
   status: number;

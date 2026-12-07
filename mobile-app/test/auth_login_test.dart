@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:gestopago_mobile/main.dart';
+import 'package:gestopago_mobile/models/models.dart';
 import 'package:gestopago_mobile/services/api_client.dart';
 import 'package:gestopago_mobile/services/secure_session_storage.dart';
 
@@ -327,6 +328,116 @@ void main() {
       );
       expect(find.text('La CURP es obligatoria.'), findsOneWidget);
       expect(find.text('La contraseña es obligatoria.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Cierra la sesión automáticamente sin recargar cuando otro dispositivo toma la sesión (401 en heartbeat)',
+    (tester) async {
+      var sesionRevocadaEnServidor = false;
+
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+
+        if (path == '/auth/sesion-actual') {
+          if (sesionRevocadaEnServidor) {
+            return http.Response(
+              jsonEncode({
+                'success': false,
+                'message':
+                    'Su sesión fue cerrada porque inició sesión en otro dispositivo.',
+              }),
+              401,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'sessionId': 'sess-auto-1',
+                'correo': 'carlos@empresa.com',
+                'plataforma': 'FLUTTER',
+                'dispositivo': 'Android',
+                'activa': true,
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+
+        if (path == '/cuentas/buscar') {
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+
+        if (path == '/transacciones/historial') {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'operaciones': [],
+                'paginaActual': 0,
+                'tamanoPagina': 5,
+                'totalElementos': 0,
+                'totalPaginas': 0,
+                'tieneSiguiente': false,
+                'tieneAnterior': false,
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+
+        return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+      });
+
+      final api = GestoPagoApiClient(httpClient: mockHttp);
+      final storage = MemorySessionStorage();
+      await storage.writeToken('jwt-activo-1');
+      await storage.writeSession(
+        const SessionInfo(
+          correo: 'carlos@empresa.com',
+          rol: 'ROLE_USER',
+          plataforma: 'FLUTTER',
+          sessionId: 'sess-auto-1',
+          clienteId: 1,
+          numeroCuenta: '1234567890',
+        ),
+      );
+
+      await tester.pumpWidget(
+        GestoPagoApp(
+          apiClient: api,
+          sessionStorage: storage,
+          enableSessionHeartbeat: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sesión activa en Dashboard
+      expect(
+        find.textContaining('Bienvenido, carlos@empresa.com'),
+        findsOneWidget,
+      );
+
+      // Otro dispositivo inicia sesión y revoca esta sesión en el servidor
+      sesionRevocadaEnServidor = true;
+
+      // Sin tocar ni recargar la app, tras 4s el heartbeat detecta 401 y cierra la sesión sola
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('login_submit_btn')), findsOneWidget);
+      expect(
+        find.textContaining('inició sesión en otro dispositivo'),
+        findsOneWidget,
+      );
     },
   );
 }
